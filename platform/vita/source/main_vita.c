@@ -237,10 +237,10 @@ static void DrawFrame(float gx, float gy, float gw, float gh)
 
 static int sCatchup; /* frames computed but not drawn (pacing) */
 
-/* Frame timing for the log: work time = game logic + rendering of a frame. */
+/* Frame statistics (log and corner display). Work = from the end of one
+ * present to the start of the next: game logic + rendering of a frame,
+ * without the wait for the vblank. */
 static SceUInt64 sLastPresentEnd;
-static SceUInt64 sWorkSum, sWorkMax;
-static int sWorkFrames, sSlowFrames;
 
 static int FreeMemKiB(void)
 {
@@ -272,15 +272,23 @@ static int FreeDiskMiB(void)
     return (int)(info.freeSize / (1024 * 1024));
 }
 
-static void LogPower(const char *tag)
+static void BatteryText(char *buf, int size)
 {
     int temp = scePowerGetBatteryTemp();
-    Platform_Log("%s battery %d%% (%s%s, %d min left, %d.%d C), clock ARM %d / bus %d / GPU %d / xbar %d MHz, "
-                 "free mem %d KiB, ux0 free %d MiB\n",
-                 tag, scePowerGetBatteryLifePercent(), scePowerIsPowerOnline() ? "external power" : "on battery",
-                 scePowerIsBatteryCharging() ? ", charging" : "", scePowerGetBatteryLifeTime(), temp / 100,
-                 (temp < 0 ? -temp : temp) / 10 % 10, scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
-                 scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency(), FreeMemKiB(), FreeDiskMiB());
+    snprintf(buf, size, "%d%% (%s%s, %d min left, %d.%d C, %d mV)", scePowerGetBatteryLifePercent(),
+             scePowerIsPowerOnline() ? "external power" : "on battery", scePowerIsBatteryCharging() ? ", charging" : "",
+             scePowerGetBatteryLifeTime(), temp / 100, (temp < 0 ? -temp : temp) / 10 % 10, scePowerGetBatteryVolt());
+}
+
+/* [sys]: clocks, memory, storage, battery (start and every status). */
+static void LogSys(const char *what)
+{
+    char bat[96];
+    BatteryText(bat, sizeof(bat));
+    Platform_Log("[sys] %s: clocks CPU %d MHz, bus %d MHz, GPU %d MHz, GPU xbar %d MHz; free mem %d KiB, ux0 free %d MiB; "
+                 "battery %s\n",
+                 what, scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(),
+                 scePowerGetGpuXbarClockFrequency(), FreeMemKiB(), FreeDiskMiB(), bat);
 }
 
 /* All settings in one line (the keys of settings.ini). */
@@ -295,11 +303,10 @@ static void LogSettings(const char *why)
     Platform_Log("[settings] %s: %s\n", why, text);
 }
 
-/* Scene changes, a status line every minute, single slow frames. */
+/* Scene and floor changes (on-screen messages: [event] in Port_ShowMessage). */
 static int sLogScene = -1, sLogW, sLogH, sLogDungeon = -1, sLogFloor = -1;
-static unsigned sStatusFrames, sStutterCount, sStutterMinute;
 
-static void LogSceneChange(void)
+static void LogEvents(void)
 {
     const struct PortPanel *p = Port_PanelGet();
     int scene = Port_ViewScene(), w = Port_ViewWidth(), h = Port_ViewHeight();
@@ -321,48 +328,102 @@ static void LogSceneChange(void)
     }
 }
 
-static void LogStatus(void)
+/* Statistics: a status line every 30 s, a hitch line for each frame that
+ * took more than twice its budget (at most 12 per status interval). The
+ * corner display uses the figures of the last second. */
+#define STATUS_US 30000000ull
+#define HITCHES_PER_STATUS 12
+static SceUInt64 sStT0, sStWork, sStWorkMax, sSecT0, sSecWork;
+static int sStFrames, sStHitch, sStHitchLogged, sStLate;
+static int sSecFrames;
+static float sStFpsMin = 1000.0f;
+static float sCornerFps, sCornerCpu; /* last second */
+
+static void LogStatus(SceUInt64 now)
 {
     const struct PortPanel *p = Port_PanelGet();
-    char tag[160];
-    snprintf(tag, sizeof(tag), "[status] scene %s, play time %s, money %d, bag %d/%d, jobs %d,", SceneName(sLogScene),
-             p ? p->playTime : "?", p ? p->money : 0, p ? p->bagCount : 0, p ? p->bagMax : 0, p ? p->jobCount : 0);
-    LogPower(tag);
+    double secs = (now - sStT0) / 1000000.0;
+    unsigned up = (unsigned)((now - sLogStart) / 1000000);
+    char bat[96];
+    BatteryText(bat, sizeof(bat));
+    Platform_Log("[status] up %u:%02u:%02u | %s, play time %s, money %d, bag %d/%d, jobs %d | fps avg %.1f min %.1f, "
+                 "%d not drawn | frame avg %.1f max %.1f ms, render avg %.1f ms | cpu %.0f%% | free mem %d KiB | "
+                 "battery %s\n",
+                 up / 3600, up / 60 % 60, up % 60, SceneName(sLogScene), p ? p->playTime : "?", p ? p->money : 0,
+                 p ? p->bagCount : 0, p ? p->bagMax : 0, p ? p->jobCount : 0, secs > 0 ? sStFrames / secs : 0.0,
+                 sStFpsMin < 1000.0f ? sStFpsMin : 0.0f, sStLate, sStFrames ? sStWork / 1000.0 / sStFrames : 0.0,
+                 sStWorkMax / 1000.0, Port_ProfileAverageUs(PORT_PROF_RENDER) / 1000.0,
+                 secs > 0 ? sStWork / 10000.0 / secs : 0.0, FreeMemKiB(), bat);
+    if (sStHitch)
+        Platform_Log("[status] %d hitches (%d not listed)\n", sStHitch, sStHitch - sStHitchLogged);
+    sStT0 = now;
+    sStWork = sStWorkMax = 0;
+    sStFrames = sStHitch = sStHitchLogged = sStLate = 0;
+    sStFpsMin = 1000.0f;
 }
 
 static void PerfFrame(SceUInt64 start)
 {
-    LogSceneChange();
-    if (++sStatusFrames >= 3600) { /* every minute */
-        sStatusFrames = 0;
-        sStutterCount = 0;
-        LogStatus();
+    SceUInt64 work, budget = gPortConfig.frameRate30 ? 33333 : 16667;
+    LogEvents();
+    if (!sStT0)
+        sStT0 = sSecT0 = start;
+    if (!sLastPresentEnd)
+        return;
+    work = start - sLastPresentEnd;
+    if (work >= 1000000) {
+        Platform_Log("[pause] %.1f s without a frame (port menu, job overview, loading or suspend)\n", work / 1000000.0);
+        /* not counted: the statistics are about play */
+        sStT0 = sSecT0 = start;
+        sSecFrames = 0;
+        sSecWork = 0;
+        return;
     }
-    if (sLastPresentEnd) {
-        SceUInt64 work = start - sLastPresentEnd;
-        if (work >= 1000000)
-            Platform_Log("[pause] %.1f s without a frame (port menu, job overview, loading or suspend)\n",
-                         work / 1000000.0);
-        else if (work >= 50000 && sStutterCount++ < 20)
-            Platform_Log("[stutter] frame took %.1f ms (render avg %.2f ms), scene %s%s\n", work / 1000.0,
+    sStFrames++;
+    sStWork += work;
+    if (work > sStWorkMax)
+        sStWorkMax = work;
+    if (work > 2 * budget) {
+        sStHitch++;
+        if (sStHitchLogged < HITCHES_PER_STATUS) {
+            sStHitchLogged++;
+            Platform_Log("[hitch] %.1f ms (budget %.1f ms), render avg %.2f ms | %s%s\n", work / 1000.0, budget / 1000.0,
                          Port_ProfileAverageUs(PORT_PROF_RENDER) / 1000.0, SceneName(sLogScene),
-                         sStutterCount == 20 ? " (no more stutter lines this minute)" : "");
-        sWorkSum += work;
-        if (work > sWorkMax)
-            sWorkMax = work;
-        if (work > 16000)
-            sSlowFrames++;
-        if (++sWorkFrames == 300) {
-            Platform_Log("[perf] frame work avg %.2f ms (render %.2f ms), max %.2f ms, >16 ms: %d of 300, "
-                         "view %dx%d, catchup %d, render threads %d, free mem %d KiB\n",
-                         sWorkSum / 300.0 / 1000.0, Port_ProfileAverageUs(PORT_PROF_RENDER) / 1000.0,
-                         sWorkMax / 1000.0, sSlowFrames, Port_ViewWidth(), Port_ViewHeight(), sCatchup,
-                         1 + virtuappu_mode1_worker_count(), FreeMemKiB());
-            sCatchup = 0;
-            sWorkSum = sWorkMax = 0;
-            sWorkFrames = sSlowFrames = 0;
+                         Port_TurboActive() ? ", fast forward" : "");
         }
     }
+    sSecFrames++;
+    sSecWork += work;
+    if (start - sSecT0 >= 1000000) {
+        double secs = (start - sSecT0) / 1000000.0;
+        sCornerFps = (float)(sSecFrames / secs);
+        sCornerCpu = (float)(sSecWork / 10000.0 / secs);
+        if (sCornerFps < sStFpsMin)
+            sStFpsMin = sCornerFps;
+        sSecT0 = start;
+        sSecFrames = 0;
+        sSecWork = 0;
+    }
+    sStLate += sCatchup;
+    sCatchup = 0;
+    if (start - sStT0 >= STATUS_US) {
+        LogStatus(start);
+        LogSys("every 30 s");
+    }
+}
+
+/* The corner display (port menu "Eckanzeige FPS / CPU / Akku"): small,
+ * half transparent, top left of the screen. */
+static void DrawPerfCorner(void)
+{
+    char buf[64];
+    int bat = scePowerGetBatteryLifePercent();
+    if (!gPortConfig.perfCorner)
+        return;
+    snprintf(buf, sizeof(buf), "%.0f FPS  CPU %.0f%%  Akku %d%%%s", sCornerFps, sCornerCpu, bat,
+             scePowerIsBatteryCharging() ? "+" : "");
+    vita2d_draw_rectangle(0, 0, vita2d_pgf_text_width(sFont, 0.6f, buf) + 8, 15, RGBA8(0, 0, 0, 110));
+    vita2d_pgf_draw_text(sFont, 4, 12, RGBA8(255, 255, 255, 170), 0.6f, buf);
 }
 
 /* Frame pacing: logic frame n is due at display vblank sAnchorVcount + n.
@@ -865,6 +926,7 @@ void Platform_Present(const uint32_t *pixels, int width, int height, int pitch, 
     vita2d_pool_reset();
     DrawGame();
     DrawToast();
+    DrawPerfCorner();
     vita2d_end_drawing();
     WaitDue();
     vita2d_swap_buffers();
@@ -1025,7 +1087,7 @@ enum {
     MI_H_DISPLAY, MI_STYLE, MI_FRAME, MI_FPS, MI_LANG,
     MI_H_CONTROLS, MI_SQUARE, MI_TRIANGLE, MI_RSTICK, MI_TURBO,
     MI_H_COMFORT, MI_TEXT_INSTANT, MI_TEXT_AUTO, MI_BLINK, MI_MSGFAST, MI_DSPEED, MI_WALK, MI_AUTOSAVE, MI_BASESAVE,
-    MI_HPBARS, MI_CLOCK, MI_PANELS, MI_MAPOVL, MI_STORAGE,
+    MI_HPBARS, MI_CLOCK, MI_PANELS, MI_MAPOVL, MI_PERF, MI_STORAGE,
     MI_H_SAVE, MI_SLOT, MI_QSAVE, MI_QLOAD,
     MI_H_CHEATS, MI_CH_EXP, MI_CH_MONEY, MI_CH_RANK, MI_CH_IQ, MI_CH_RECRUIT, MI_CH_STAIRS, MI_CH_HUNGER, MI_CH_BELLY,
     MI_CH_TRAPS, MI_CH_PP, MI_CH_BUY, MI_CH_SELL, MI_CH_REVEAL,
@@ -1092,6 +1154,7 @@ static void MenuLine(int item, char *buf, size_t size)
         case MI_AUTOSAVE: snprintf(buf, size, "Schnellspeichern bei jedem Etagenwechsel: %s", OnOff(gPortConfig.floorAutosave)); break;
         case MI_HPBARS: snprintf(buf, size, "HP-Balken ueber Gegnern: %s", bars[gPortConfig.hpBars]); break;
         case MI_CLOCK: snprintf(buf, size, "Uhrzeit und Spielzeit im Spielbild: %s", OnOff(gPortConfig.clockOverlay)); break;
+        case MI_PERF: snprintf(buf, size, "Eckanzeige FPS / CPU / Akku: %s", OnOff(gPortConfig.perfCorner)); break;
         case MI_MSGFAST: snprintf(buf, size, "Dungeon-Meldungen schneller: %s", OnOff(gPortConfig.msgFast)); break;
         case MI_BASESAVE: snprintf(buf, size, "Schnellspeichern beim Betreten der Basis: %s", OnOff(gPortConfig.baseAutosave)); break;
         case MI_PANELS: snprintf(buf, size, "Anzeigen im Rahmen (Uhr, Status, Etagen, Missionen): %s", OnOff(gPortConfig.sidePanels)); break;
@@ -1159,6 +1222,7 @@ static int MenuChange(int item, int d)
         case MI_AUTOSAVE: gPortConfig.floorAutosave ^= 1; break;
         case MI_HPBARS: gPortConfig.hpBars = Wrap(gPortConfig.hpBars, step, 3); break;
         case MI_CLOCK: gPortConfig.clockOverlay ^= 1; break;
+        case MI_PERF: gPortConfig.perfCorner ^= 1; break;
         case MI_MSGFAST: gPortConfig.msgFast ^= 1; break;
         case MI_BASESAVE: gPortConfig.baseAutosave ^= 1; break;
         case MI_PANELS: gPortConfig.sidePanels ^= 1; break;
@@ -1761,14 +1825,14 @@ void Platform_SaveFlash(const void *data, size_t size)
 {
     SceUID fd = sceIoOpen(SAVE_PATH ".tmp", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
     if (fd < 0) {
-        Platform_Log("save: cannot write (0x%08x)\n", fd);
+        Platform_Log("[error] save: cannot write pmd_red.sav (0x%08x)\n", fd);
         return;
     }
     sceIoWrite(fd, data, size);
     sceIoClose(fd);
     sceIoRemove(SAVE_PATH);
     sceIoRename(SAVE_PATH ".tmp", SAVE_PATH);
-    Platform_Log("save: written\n");
+    Platform_Log("[event] game saved (pmd_red.sav)\n");
 }
 
 long Platform_ReadFile(const char *name, void *data, size_t size)
@@ -1921,9 +1985,9 @@ int main(int argc, char **argv)
     scePowerSetGpuXbarClockFrequency(166);
 
     sceIoMkdir(DATA_DIR, 0777);
-    sceIoRemove(LOG_PREV_PATH);
-    sceIoRename(LOG_PATH, LOG_PREV_PATH);
-    /* the names up to 0.1.24 */
+    sceIoRemove(LOG_PREV_PATH); /* the Vita does not overwrite on rename */
+    if (sceIoRename(LOG_PATH, LOG_PREV_PATH) < 0)
+        sceIoRename(DATA_DIR "/log.txt", LOG_PREV_PATH); /* the name up to 0.1.24 */
     sceIoRemove(DATA_DIR "/log.txt");
     sceIoRemove(DATA_DIR "/log_prev.txt");
     sLogStart = sceKernelGetProcessTimeWide();
@@ -1935,7 +1999,7 @@ int main(int argc, char **argv)
             Platform_Log("[start] date %04d-%02d-%02d %02d:%02d:%02d (Vita clock)\n", now.year, now.month, now.day,
                          now.hour, now.minute, now.second);
     }
-    LogPower("[start]");
+    LogSys("start");
     /* process time: from the start of the process (loading the 37 MiB of
      * the eboot's segments happens before main) */
     Platform_Log("[start] main reached after %u ms\n", (unsigned)(tMain / 1000));

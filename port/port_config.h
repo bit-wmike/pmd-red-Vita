@@ -62,6 +62,7 @@ struct PortConfig {
     int shopSellDouble;  /* 0/1: selling gives twice the money */
     int floorReveal;     /* 0/1: the floor map is revealed on entering a floor */
     int rankMult;        /* 1..4: rescue points from jobs */
+    int perfCorner;      /* 0/1: small FPS / CPU / battery display in the corner (Vita) */
 };
 
 extern struct PortConfig gPortConfig;

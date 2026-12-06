@@ -60,6 +60,7 @@ static struct Field sFields[] = {
     {"shop_sell_double", &gPortConfig.shopSellDouble, 0, 1},
     {"floor_reveal", &gPortConfig.floorReveal, 0, 1},
     {"rank_multiplier", &gPortConfig.rankMult, 1, 4},
+    {"perf_corner", &gPortConfig.perfCorner, 0, 1},
 };
 
 void Port_ConfigDefaults(void)

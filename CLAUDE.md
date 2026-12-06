@@ -114,7 +114,20 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
   PPMs** (`cmp`); (2) Renderer-Änderungen Bild für Bild gegen die alte Version vergleichen;
   (3) Vita-Build ohne Fehler.
 
-## Stand (0.1.25, 06.12.2026)
+## Stand (0.1.26, 06.12.2026)
+- 0.1.26 (an die neueren Ports angeglichen, Vorbild `desert-vacuum-vita`/`floor-scrubber-vita` `src/applog.c`): Tags
+  `[sys]` (Takte, Speicher, ux0, Akku inkl. mV; Start + alle 30 s), `[settings]`, `[status]` alle 30 s (Szene, Spielzeit,
+  Geld, Beutel, Jobs, FPS Ø/min, nicht gezeichnete Bilder, Bildzeit Ø/max, Render Ø, CPU %, Speicher, Akku), `[hitch]`
+  (> 2× Bildbudget, max. 12 je 30 s, Rest gezählt), `[event]` (jede Bildschirmmeldung, Speichern), `[error]`,
+  `[scene]`, `[dungeon]`, `[pause]`; `[perf]` alle 5 s entfällt. Ein altes `log.txt` wird zu `pmdred-log_prev.txt`.
+  **Eckanzeige** „FPS · CPU · Akku“ oben links (pgf 0,6, halbtransparent), Port-Menü „Eckanzeige FPS / CPU / Akku“,
+  ini `perf_corner` (Standard aus). CPU % = Arbeitszeit (Logik + Rendern ohne Vblank-Warten) / Wandzeit.
+- **Auslieferung wie die anderen Chats:** VPK in der Cloud bauen und Mike direkt als Datei schicken (SendUserFile),
+  zusätzlich wie bisher VPK + ELF.gz ins Daten-Repo `builds/` (für `./vita.sh install`). Kein GitHub-Workflow/Release
+  (die Decomp-CIs der Repos bauen keine VPK). Neue Cloud-Container: VitaSDK per `bootstrap_vitasdk.sh` (~1 h),
+  `apt install binutils-arm-none-eabi python3-pyelftools libpng-dev gcc-multilib`, `make tools` + Decomp-Datenziele
+  (`make dungeon_pokemon dungeon_floor dungeon_trap dungeon_item data_monster data_item data_move data_learnset
+  data_learnset_ptrs data_dungeon`), sonst fehlt `dungeon_data.inc`. Die EU-ROM liegt nicht im neuen Container.
 - 0.1.25 (Mikes Log-Regel für alle Ports; run12 mit 0.1.24 ohne Fehler, 8 min): Log heißt
   `pmdred-log.txt`/`pmdred-log_prev.txt` (alte `log.txt` werden beim Start gelöscht, `vita.sh fetch` holt
   beide Namen). Jede Zeile `h:mm:ss.t f<Bild>`; Start: Build-Datum, Vita-Uhrzeit (`sceRtc`, `-lSceRtc_stub`),

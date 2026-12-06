@@ -213,7 +213,7 @@ void Port_ShowMessage(const char *text)
     strncpy(sStateMessage, text, sizeof(sStateMessage) - 1);
     sStateMessage[sizeof(sStateMessage) - 1] = 0;
     sStateMessageFrames = 120;
-    Platform_Log("message: %s\n", text);
+    Platform_Log("[event] %s\n", sStateMessage);
 }
 
 const char *Port_CurrentMessage(void)
