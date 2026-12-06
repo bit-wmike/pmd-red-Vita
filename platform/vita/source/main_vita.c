@@ -19,6 +19,7 @@
 #include <psp2/display.h>
 #include <psp2/touch.h>
 #include <psp2/io/dirent.h>
+#include <psp2/io/devctl.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
