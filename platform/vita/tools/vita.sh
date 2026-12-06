@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vita.sh - test data of the PMD Vita port in one step (runs on the Pi).
 #
-#   ./vita.sh fetch <name>   fetch log.txt, log_prev.txt, crumbs.txt, watchdog.txt, settings.ini,
+#   ./vita.sh fetch <name>   fetch pmdred-log.txt, pmdred-log_prev.txt, crumbs.txt, watchdog.txt, settings.ini,
 #                            romindex.bin (size only), the quick save, all core dumps
 #                            (ux0:data/*.psp2dmp) and all screenshots
 #                            (ux0:picture/SCREENSHOT/**) from the Vita into runs/<name>/,
@@ -9,7 +9,7 @@
 #   ./vita.sh get <file>     fetch one file from ux0:data/pmd/ into files/ (e.g. textindex.bin)
 #   ./vita.sh vpk <file>     upload a VPK to ux0:data/pmd/ (install it with VitaShell)
 #   ./vita.sh install        git pull, then upload the newest builds/*.vpk of the data repo
-#   ./vita.sh log            show the tail of the Vita's log.txt without fetching
+#   ./vita.sh log            show the tail of the Vita's pmdred-log.txt without fetching
 #   ./vita.sh set key=value  change one key of settings.ini on the Vita (e.g. text_debug=1)
 #
 # Needs: lftp (sudo apt install lftp), VitaShell with its FTP server running
@@ -57,7 +57,7 @@ fetch)
     rm -rf "$out"
     mkdir -p "$out/screenshots" "$out/dumps"
     echo "== Logs"
-    ftp "lcd '$out'; mget -O . $DATA/log.txt $DATA/log_prev.txt $DATA/crumbs.txt $DATA/watchdog.txt $DATA/settings.ini $DATA/quicksave.bin $DATA/quicksave1.bin $DATA/quicksave2.bin $DATA/quicksave3.bin $DATA/pmd_red.sav" || true
+    ftp "lcd '$out'; mget -O . $DATA/pmdred-log.txt $DATA/pmdred-log_prev.txt $DATA/log.txt $DATA/log_prev.txt $DATA/crumbs.txt $DATA/watchdog.txt $DATA/settings.ini $DATA/quicksave.bin $DATA/quicksave1.bin $DATA/quicksave2.bin $DATA/quicksave3.bin $DATA/pmd_red.sav" || true
     echo "== Core-Dumps (ux0:data/*.psp2dmp)"
     ftp "lcd '$out/dumps'; mget -O . 'ux0:/data/*.psp2dmp'" 2>/dev/null || true
     echo "== Screenshots (alle Unterordner)"
@@ -91,7 +91,7 @@ get)
     echo "== $f liegt im Daten-Repo unter files/"
     ;;
 log)
-    ftp "cat $DATA/log.txt" | tail -40
+    ftp "cat $DATA/pmdred-log.txt" | tail -40
     ;;
 install)
     # ./vita.sh install   -> newest VPK from builds/ (git pull first) onto the Vita

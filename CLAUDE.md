@@ -16,6 +16,10 @@ Zelda: The Minish Cap (`zelda-tmc-vita-port`) und Metroid: Zero Mission (`mzm-vi
 - Ziele: Weitsicht möglichst immer, konstanter Zoom, konstante 60 FPS (sonst stabile 30),
   Komfortfunktionen, Cheat-Menü, Touch/Rückseite. Versionsnummer in der App sichtbar
   (LiveArea-Bilder tragen sie, Port-Menü zeigt sie).
+- **Log-Regel (Mike, gilt für alle Vita-Ports):** das Log liegt im Spielordner und trägt den Spielnamen –
+  hier `ux0:data/pmd/pmdred-log.txt` + `pmdred-log_prev.txt` (nie nur `log.txt`). Umfangreich: Kopf mit
+  Version/Build-Datum/Datum/Takt/Akku/Speicher, alle Einstellungen, Statuszeile jede Minute,
+  Szenenwechsel, Leistung, Ruckler, Fehler; jede Zeile mit Zeit seit Start und Spielbild.
 
 ## Log-Regel (gilt für alle Vita-Spiele und -Ports, von Mike festgelegt am 06.12.2026)
 - Immer ein **ausführliches Log** im Vita-Datenordner des Spiels: beim Start Version, Datum/Uhrzeit,
@@ -110,7 +114,15 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
   PPMs** (`cmp`); (2) Renderer-Änderungen Bild für Bild gegen die alte Version vergleichen;
   (3) Vita-Build ohne Fehler.
 
-## Stand (0.1.24, 06.11.2026)
+## Stand (0.1.25, 06.12.2026)
+- 0.1.25 (Mikes Log-Regel für alle Ports; run12 mit 0.1.24 ohne Fehler, 8 min): Log heißt
+  `pmdred-log.txt`/`pmdred-log_prev.txt` (alte `log.txt` werden beim Start gelöscht, `vita.sh fetch` holt
+  beide Namen). Jede Zeile `h:mm:ss.t f<Bild>`; Start: Build-Datum, Vita-Uhrzeit (`sceRtc`, `-lSceRtc_stub`),
+  Akku/Ladezustand/Temperatur, Takte, freier Speicher + ux0-Platz (`sceIoDevctl 0x3001`); `[settings]` alle
+  ini-Schlüssel beim Start und nach dem Port-Menü; `[scene]` bei Szenen-/Bildgrößenwechsel; `[dungeon]` bei
+  Etagenwechsel (aus den Rahmen-Daten, nur mit eingeschalteten Rahmen-Anzeigen aktuell); `[status]` jede
+  Minute; `[stutter]` Bilder ≥ 50 ms (max. 20/min); `[pause]` ≥ 1 s ohne Bild. Nur `main_vita.c` geändert
+  (Host/armhost unverändert); die neue Cloud-Sitzung hatte keine ROM → kein Paritätslauf.
 - 0.1.12 (Mikes `run4`, 0.1.11: Absturz vor dem ersten Dungeon, Titel/Gesundheitshinweis englisch bzw.
   „fehlerhaft“, Tastatur-Müll bei der Namensgebung, Traumtext nicht zentriert): (1) **Absturz**: `lvmp001`
   (Levelkurve, AT-gepackt, 616-Byte-Block mit SIRO-Kopf) wird aus der EU-ROM genommen; `Port_ChooseFile`

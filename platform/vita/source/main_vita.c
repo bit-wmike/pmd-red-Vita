@@ -11,7 +11,7 @@
  * Input: buttons and left stick mapped to the GBA keys.
  * Files: ux0:data/pmd/ - the ROM (any *.gba of the US version), the save
  *        (pmd_red.sav, 128 KiB, compatible with GBA emulators), settings,
- *        quick save, the ROM index and log.txt.
+ *        quick save, the ROM index and pmdred-log.txt.
  */
 #include <psp2/apputil.h>
 #include <psp2/audioout.h>
@@ -24,6 +24,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 #include <psp2/system_param.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -46,7 +47,10 @@
 
 #define DATA_DIR "ux0:data/pmd"
 #define SAVE_PATH DATA_DIR "/pmd_red.sav"
-#define LOG_PATH DATA_DIR "/log.txt"
+/* The log carries the game's name (Mike's rule for all his Vita ports):
+ * pmdred-log.txt for this start, pmdred-log_prev.txt for the one before. */
+#define LOG_PATH DATA_DIR "/pmdred-log.txt"
+#define LOG_PREV_PATH DATA_DIR "/pmdred-log_prev.txt"
 
 #define KEY_A 1
 #define KEY_B 2
@@ -73,14 +77,37 @@ uint64_t Platform_TimeUs(void)
     return sceKernelGetProcessTimeWide();
 }
 
+static SceUInt64 sLogStart;
+static int sLogMidLine;
+
+/* Every line starts with the time since the start (h:mm:ss.t) and the game
+ * frame, so log lines can be matched with crumbs.txt and watchdog.txt. The
+ * whole line is formatted first and written with one call (several threads
+ * log). */
 void Platform_Log(const char *fmt, ...)
 {
+    char buf[1024];
+    int n = 0, len;
     va_list ap;
     if (!sLog)
         return;
+    if (!sLogMidLine) {
+        unsigned t = (unsigned)((sceKernelGetProcessTimeWide() - sLogStart) / 100000); /* 0.1 s */
+        n = snprintf(buf, sizeof(buf), "%u:%02u:%02u.%u f%-6u ", t / 36000, t / 600 % 60, t / 10 % 60, t % 10,
+                     (unsigned)Port_FrameCounter());
+    }
     va_start(ap, fmt);
-    vfprintf(sLog, fmt, ap);
+    len = vsnprintf(buf + n, sizeof(buf) - n, fmt, ap);
     va_end(ap);
+    if (len < 0)
+        len = 0;
+    n += len;
+    if (n >= (int)sizeof(buf)) {
+        n = sizeof(buf) - 1;
+        buf[n - 1] = '\n';
+    }
+    sLogMidLine = n > 0 && buf[n - 1] != '\n';
+    fwrite(buf, 1, n, sLog);
     fflush(sLog);
 }
 
@@ -223,10 +250,102 @@ static int FreeMemKiB(void)
     return info.size_user / 1024;
 }
 
+static const char *SceneName(int scene)
+{
+    static const char *const names[] = {"GBA picture (title/menu)", "dungeon", "ground", "world map", "friend areas"};
+    return scene >= 0 && scene < 5 ? names[scene] : "?";
+}
+
+/* Free space on ux0: (core dumps and saves need room). */
+static int FreeDiskMiB(void)
+{
+    struct {
+        SceUInt64 maxSize, freeSize;
+        SceSize clusterSize;
+        void *unk;
+    } info;
+    void *ptr = &info;
+    memset(&info, 0, sizeof(info));
+    if (sceIoDevctl("ux0:", 0x3001, &ptr, sizeof(void *), NULL, 0) < 0)
+        return -1;
+    return (int)(info.freeSize / (1024 * 1024));
+}
+
+static void LogPower(const char *tag)
+{
+    int temp = scePowerGetBatteryTemp();
+    Platform_Log("%s battery %d%% (%s%s, %d min left, %d.%d C), clock ARM %d / bus %d / GPU %d / xbar %d MHz, "
+                 "free mem %d KiB, ux0 free %d MiB\n",
+                 tag, scePowerGetBatteryLifePercent(), scePowerIsPowerOnline() ? "external power" : "on battery",
+                 scePowerIsBatteryCharging() ? ", charging" : "", scePowerGetBatteryLifeTime(), temp / 100,
+                 (temp < 0 ? -temp : temp) / 10 % 10, scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
+                 scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency(), FreeMemKiB(), FreeDiskMiB());
+}
+
+/* All settings in one line (the keys of settings.ini). */
+static void LogSettings(const char *why)
+{
+    static char text[4096];
+    int n = Port_ConfigWrite(text, sizeof(text)), i;
+    for (i = 0; i < n; i++)
+        if (text[i] == '\n')
+            text[i] = ' ';
+    text[n > 0 ? n : 0] = 0;
+    Platform_Log("[settings] %s: %s\n", why, text);
+}
+
+/* Scene changes, a status line every minute, single slow frames. */
+static int sLogScene = -1, sLogW, sLogH, sLogDungeon = -1, sLogFloor = -1;
+static unsigned sStatusFrames, sStutterCount, sStutterMinute;
+
+static void LogSceneChange(void)
+{
+    const struct PortPanel *p = Port_PanelGet();
+    int scene = Port_ViewScene(), w = Port_ViewWidth(), h = Port_ViewHeight();
+    if (scene != sLogScene || w != sLogW || h != sLogH) {
+        Platform_Log("[scene] %s, picture %dx%d\n", SceneName(scene), w, h);
+        sLogScene = scene;
+        sLogW = w;
+        sLogH = h;
+    }
+    if (p && p->inDungeon && (p->dungeon != sLogDungeon || p->floor != sLogFloor)) {
+        Platform_Log("[dungeon] %s %s (dungeon %d, floor %d of %d), HP %d/%d, belly %d, bag %d/%d, jobs here %d\n",
+                     p->dungeonName, p->floorText, p->dungeon, p->floor, p->floorCount, p->hp, p->maxHp, p->belly,
+                     p->bagCount, p->bagMax, p->jobsHere);
+        sLogDungeon = p->dungeon;
+        sLogFloor = p->floor;
+    } else if (p && !p->inDungeon && sLogDungeon >= 0) {
+        Platform_Log("[dungeon] left\n");
+        sLogDungeon = sLogFloor = -1;
+    }
+}
+
+static void LogStatus(void)
+{
+    const struct PortPanel *p = Port_PanelGet();
+    char tag[160];
+    snprintf(tag, sizeof(tag), "[status] scene %s, play time %s, money %d, bag %d/%d, jobs %d,", SceneName(sLogScene),
+             p ? p->playTime : "?", p ? p->money : 0, p ? p->bagCount : 0, p ? p->bagMax : 0, p ? p->jobCount : 0);
+    LogPower(tag);
+}
+
 static void PerfFrame(SceUInt64 start)
 {
+    LogSceneChange();
+    if (++sStatusFrames >= 3600) { /* every minute */
+        sStatusFrames = 0;
+        sStutterCount = 0;
+        LogStatus();
+    }
     if (sLastPresentEnd) {
         SceUInt64 work = start - sLastPresentEnd;
+        if (work >= 1000000)
+            Platform_Log("[pause] %.1f s without a frame (port menu, job overview, loading or suspend)\n",
+                         work / 1000000.0);
+        else if (work >= 50000 && sStutterCount++ < 20)
+            Platform_Log("[stutter] frame took %.1f ms (render avg %.2f ms), scene %s%s\n", work / 1000.0,
+                         Port_ProfileAverageUs(PORT_PROF_RENDER) / 1000.0, SceneName(sLogScene),
+                         sStutterCount == 20 ? " (no more stutter lines this minute)" : "");
         sWorkSum += work;
         if (work > sWorkMax)
             sWorkMax = work;
@@ -1157,6 +1276,7 @@ static void RunMenu(void)
                  gPortConfig.viewMode, gPortConfig.displayStyle, gPortConfig.frame, gPortConfig.frameRate30, gPortConfig.squareThrow,
                  gPortConfig.triangleMove, gPortConfig.rightStickDiag, gPortConfig.turbo,
                  gPortConfig.expMultiplier, gPortConfig.noHunger);
+    LogSettings("after the port menu");
     sAnchored = 0; /* the menu stalled the game: re-anchor the pacing */
     sWdPause = 0;
 }
@@ -1460,7 +1580,7 @@ static int CrumbThread(SceSize args, void *argp)
  * has not polled the input for 30 s outside the port menus (longer than
  * the first text index build, ~10 s), this thread
  * writes watchdog.txt (frame, last platform call, crumbs; with sceIo, as the
- * stuck thread may hold the stdio lock of log.txt) and then crashes on
+ * stuck thread may hold the stdio lock of the log) and then crashes on
  * purpose: the core dump (ux0:data/ *.psp2dmp) holds the registers and the
  * stack of every thread, so it shows where the game thread hangs. */
 static int WatchdogThread(SceSize args, void *argp)
@@ -1800,10 +1920,21 @@ int main(int argc, char **argv)
     scePowerSetGpuXbarClockFrequency(166);
 
     sceIoMkdir(DATA_DIR, 0777);
+    sceIoRemove(LOG_PREV_PATH);
+    sceIoRename(LOG_PATH, LOG_PREV_PATH);
+    /* the names up to 0.1.24 */
+    sceIoRemove(DATA_DIR "/log.txt");
     sceIoRemove(DATA_DIR "/log_prev.txt");
-    sceIoRename(LOG_PATH, DATA_DIR "/log_prev.txt");
+    sLogStart = sceKernelGetProcessTimeWide();
     sLog = fopen(LOG_PATH, "w");
-    Platform_Log("Pokemon Mystery Dungeon Red Vita %s\n", PMD_PORT_VERSION);
+    Platform_Log("Pokemon Mystery Dungeon Red Vita %s (built %s %s)\n", PMD_PORT_VERSION, __DATE__, __TIME__);
+    {
+        SceDateTime now;
+        if (sceRtcGetCurrentClockLocalTime(&now) >= 0)
+            Platform_Log("[start] date %04d-%02d-%02d %02d:%02d:%02d (Vita clock)\n", now.year, now.month, now.day,
+                         now.hour, now.minute, now.second);
+    }
+    LogPower("[start]");
     /* process time: from the start of the process (loading the 37 MiB of
      * the eboot's segments happens before main) */
     Platform_Log("[start] main reached after %u ms\n", (unsigned)(tMain / 1000));
@@ -1839,8 +1970,8 @@ int main(int argc, char **argv)
     if (gPortAssetsCacheBuilt && (gPortAssetsMissing || gPortAssetsPartial)) {
         char buf[300];
         snprintf(buf, sizeof(buf),
-                 "Andere ROM-Version: %u Datenbloecke nur teilweise, %u nicht gefunden (siehe log.txt).\n"
-                 "Other ROM version: %u data blocks matched partly, %u not found (see log.txt).",
+                 "Andere ROM-Version: %u Datenbloecke nur teilweise, %u nicht gefunden (siehe pmdred-log.txt).\n"
+                 "Other ROM version: %u data blocks matched partly, %u not found (see pmdred-log.txt).",
                  gPortAssetsPartial, gPortAssetsMissing, gPortAssetsPartial, gPortAssetsMissing);
         ShowProgress(buf);
         sceKernelDelayThread(4 * 1000 * 1000);
@@ -1856,6 +1987,7 @@ int main(int argc, char **argv)
     if (Port_TextMultilingual() && gPortConfig.language < 0)
         ChooseLanguage();
     Platform_Log("settings: language=%d (multilingual ROM: %d)\n", gPortConfig.language, Port_TextMultilingual());
+    LogSettings("at the start");
     Platform_Log("[start] game starts after %u ms\n", (unsigned)(sceKernelGetProcessTimeWide() / 1000));
     Port_RunGame();
 

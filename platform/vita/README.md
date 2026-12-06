@@ -18,9 +18,9 @@
    Der Port nimmt die Texte des US-Spielcodes und sucht die Übersetzung in der
    ROM; einzelne Texte können englisch bleiben oder (bei geteilten
    Standardtexten) eine Nachbarbeschreibung zeigen. Ein Hinweis beim
-   Start und `log.txt` zeigen, wie viele Blöcke nur teilweise oder gar nicht
+   Start und `pmdred-log.txt` zeigen, wie viele Blöcke nur teilweise oder gar nicht
    passten. Der Spieltext ist in beiden Fällen der englische Text der
-   Dekompilierung. Fehlende Dateien stehen in `log.txt` als
+   Dekompilierung. Fehlende Dateien stehen in `pmdred-log.txt` als
    `file: not found in the game data: <name>`.
 3. Starten. Beim ersten Start durchsucht der Port die ROM einmal nach den
    Spieldaten (einige Sekunden) und merkt sich die Fundstellen in
@@ -94,9 +94,9 @@ Update ist sie ungültig. Die normalen Spielstände bleiben davon unberührt.
 | `settings.ini` | Einstellungen |
 | `quicksave.bin` | Schnellspeicherung |
 | `romindex.bin` | Fundstellen der Spieldaten in der ROM (wird automatisch erzeugt; löschen erzwingt eine neue Suche) |
-| `log.txt`, `log_prev.txt` | Protokoll des letzten / vorletzten Starts |
+| `pmdred-log.txt`, `pmdred-log_prev.txt` | Protokoll des letzten / vorletzten Starts (bis 0.1.24 `log.txt`) |
 
-Bei Problemen bitte `log.txt` mitschicken. Die `[perf]`-Zeilen zeigen die
+Bei Problemen bitte `pmdred-log.txt` mitschicken. Die `[perf]`-Zeilen zeigen die
 Rechenzeit pro Bild und wie viele Bilder ausgelassen wurden (`catchup`).
 
 ## Host-Tests (Linux)
@@ -120,7 +120,7 @@ zeigt die Adresse). Danach nach jedem Test:
 cd ~/pmd-vita-data && git pull && ./vita.sh fetch run3
 ```
 
-holt `log.txt`, `log_prev.txt`, `crumbs.txt`, `settings.ini`, die Schnellspeicherung, alle
+holt `pmdred-log.txt`, `pmdred-log_prev.txt`, `crumbs.txt`, `settings.ini`, die Schnellspeicherung, alle
 Core-Dumps und alle Screenshots nach `runs/run3/`, löscht Screenshots und Dumps auf der Vita
 und pusht alles. `./vita.sh vpk <datei.vpk>` kopiert eine neue VPK nach `ux0:data/pmd/`
 (dann in VitaShell installieren). `crumbs.txt` enthält die letzten Aktionen des Spiels vor
