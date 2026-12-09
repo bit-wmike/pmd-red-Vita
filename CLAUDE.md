@@ -114,7 +114,15 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
   PPMs** (`cmp`); (2) Renderer-Änderungen Bild für Bild gegen die alte Version vergleichen;
   (3) Vita-Build ohne Fehler.
 
-## Stand (0.1.26, 06.12.2026)
+## Stand (0.1.27, 09.12.2026)
+- 0.1.27 (offene Liste Punkt 5, Absturzrisiko Schnellladen): Schnellspeichern/-laden wartet auf ein **Eingabebild**
+  (`Port_InputFrameNow()` = `Port_StorageInputFrame` in diesem Bild: Dungeon-Eingabeschleife/Kartenansicht, freies
+  Gehen in Stadt/Basis), max. 600 Bilder, sonst Meldung „nur, wenn die Spielfigur steuerbar ist“. Kopf der Datei hat
+  `scene` + `stackDepth` (Abstand zu `gPortStackBase` aus `Port_RunGame`, gemessen in `Port_GameFrame`); Laden nur bei
+  gleicher Szene und Tiefe, sonst Meldung „Platz n wurde im Dungeon/in der Stadt … gespeichert – nur dort laden“ +
+  `[warn]` im Log. Host `PMD_DEPTH_LOG=1` loggt die Tiefe je Bild (Eingabebilder im Dungeon: 912 auf x86).
+  Pseudo-ROM: Dungeon speichern 9100 → laden 9300 geht; im Intro/Zwischensequenzen wird verweigert. Echte ROM fehlt im
+  Container → Stadt/Basis und Laden über Etagen hinweg nicht auf dem Host geprüft.
 - 0.1.26 (an die neueren Ports angeglichen, Vorbild `desert-vacuum-vita`/`floor-scrubber-vita` `src/applog.c`): Tags
   `[sys]` (Takte, Speicher, ux0, Akku inkl. mV; Start + alle 30 s), `[settings]`, `[status]` alle 30 s (Szene, Spielzeit,
   Geld, Beutel, Jobs, FPS Ø/min, nicht gezeichnete Bilder, Bildzeit Ø/max, Render Ø, CPU %, Speicher, Akku), `[hitch]`
@@ -499,9 +507,6 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
 4. Leistung: Mikes Log (0.1.7) zeigt in der Weitsicht 17–18 ms Arbeit pro Bild (Render ~14 ms),
    also knapp unter 60 FPS mit steigendem `catchup`. Renderer-Profil wie beim TMC-Port (Kachelpfade,
    Compositor) oder standardmäßig 30 FPS für die Weitsicht erwägen.
-5. **Schnellladen** sichert nur die RAM-Abschnitte (kein C-Stack): aus einer anderen Szene geladen
-   (z. B. Dungeon-Zustand während des Intros, `PMD_QLOAD_AT=10`) stürzt es in `ground_weather.c`
-   ab (`gUnknown_3001B74` NULL). Sicher nur innerhalb derselben Szene; Abhilfe: nach dem Laden den
-   Hauptschleifen-Zustand neu aufsetzen (`GameLoop_Async` von oben) oder Laden nur im selben Modus erlauben.
+5. ~~Schnellladen aus anderer Szene stürzt ab~~ seit 0.1.27 gesperrt (Eingabebild + Szene + Stapeltiefe).
 6. ~~Weitere sanfte Cheats~~ seit 0.1.16 (Geld, IQ, Rekrutierung, Treppe, Team-Werte); Overlay/Karte
    wie beim TMC-Port noch offen.

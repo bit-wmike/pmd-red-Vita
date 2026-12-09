@@ -382,8 +382,13 @@ void Port_Init(void)
     IO16(0x130) = 0x3FF;
 }
 
+/* The top of the game's C stack (quick saves compare the stack depth). */
+uintptr_t gPortStackBase;
+
 void Port_RunGame(void)
 {
+    volatile char top;
+    gPortStackBase = (uintptr_t)&top;
     for (;;) {
         sResetRequested = 0;
         HostDma_Reset();

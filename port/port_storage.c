@@ -47,6 +47,13 @@ void Port_StorageInputFrame(void)
 #endif
 }
 
+/* The game waits for the player's input in this frame (dungeon input loop
+ * or map view, free walking in town/base): quick saves happen only here. */
+int Port_InputFrameNow(void)
+{
+    return sInputFrame == Port_FrameCounter();
+}
+
 int Port_StorageSafe(void)
 {
     return gTeamInventoryRef != NULL && sInputFrame == Port_FrameCounter();

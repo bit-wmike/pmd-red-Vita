@@ -53,6 +53,7 @@ struct PortStorageView {
 void Port_StorageInputFrame(void);
 /* 1 when the hook ran in the current frame (call from Platform_PollKeys). */
 int Port_StorageSafe(void);
+int Port_InputFrameNow(void);
 
 /* Fills the lists. */
 void Port_StorageList(struct PortStorageView *v);
