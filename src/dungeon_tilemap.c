@@ -467,6 +467,92 @@ static void sub_803FA4C(s32 a0, s32 a1, bool8 a2)
     ScheduleMemCopy((void *) VRAM + 0x5980, gUnknown_3001018, sizeof(gUnknown_3001018));
 }
 
+#ifdef PORT
+#include "port/port_config.h"
+#include "port/port_text.h"
+/* German floor in the status line like the EU banner ("U3" down, "E3" up)
+ * instead of "B3F"/"3F". The game's HUD glyphs B (tile 0x2BE) and F (0x2B8)
+ * come from the ROM file "font"; with German text the port draws U into the
+ * B tile and E into the F tile in the same style (outline 8, fill 12 of
+ * palette 15, so low-HP flashing still works) and leaves the F cell empty.
+ * The original tiles are kept and put back for the other languages.
+ * Returns TRUE when the glyphs changed (the floor must be redrawn). */
+static const u8 sPortGlyphU[8][8] = {
+    {0,8,8,0,0,8,8,0}, {8,12,12,8,8,12,12,8}, {8,12,12,8,8,12,12,8}, {8,12,12,8,8,12,12,8},
+    {8,12,12,8,8,12,12,8}, {8,12,12,8,8,12,12,8}, {8,12,12,12,12,12,12,8}, {0,8,8,8,8,8,8,0},
+};
+static const u8 sPortGlyphE[8][8] = {
+    {0,8,8,8,8,8,8,0}, {8,12,12,12,12,12,12,8}, {8,12,12,8,8,8,8,0}, {8,12,12,12,12,12,8,0},
+    {8,12,12,8,8,8,0,0}, {8,12,12,8,8,8,8,0}, {8,12,12,12,12,12,12,8}, {0,8,8,8,8,8,8,0},
+};
+
+/* K of "KP": the H of "HP" spans tiles 0x2BB (left stroke, bar, right
+ * stroke) and column 0 of 0x2BC (outline of the right stroke, P follows). */
+static const u8 sPortGlyphK1[8][8] = {
+    {0,0,0,0,8,8,0,0}, {0,0,0,8,12,12,8,8}, {0,0,0,8,12,12,8,12}, {0,0,0,8,12,12,12,8},
+    {0,0,0,8,12,12,12,8}, {0,0,0,8,12,12,8,12}, {0,0,0,8,12,12,8,8}, {0,0,0,0,8,8,0,0},
+};
+static const u8 sPortGlyphK2Col0[8] = {8, 12, 8, 0, 0, 8, 12, 8};
+
+static void PortPutGlyph(u8 *dst, const u8 g[8][8])
+{
+    s32 x, y;
+    for (y = 0; y < 8; y++)
+        for (x = 0; x < 8; x += 2)
+            dst[y * 4 + x / 2] = g[y][x] | (g[y][x + 1] << 4);
+}
+
+static bool8 sPortFloorGerman;
+
+#define PORT_GLYPHS 4
+static const u16 sPortGlyphTile[PORT_GLYPHS] = {0x2BE, 0x2B8, 0x2BB, 0x2BC}; /* B->U, F->E, H->K, P */
+
+static void PortGermanGlyph(s32 i, const u8 *orig, u8 *out)
+{
+    s32 y;
+    switch (i) {
+    case 0: PortPutGlyph(out, sPortGlyphU); break;
+    case 1: PortPutGlyph(out, sPortGlyphE); break;
+    case 2: PortPutGlyph(out, sPortGlyphK1); break;
+    default:
+        memcpy(out, orig, 32);
+        for (y = 0; y < 8; y++)
+            out[y * 4] = (out[y * 4] & 0xF0) | sPortGlyphK2Col0[y];
+        break;
+    }
+}
+
+/* German glyphs in the status line: "U3"/"E3" for the floor, "KP" for HP. */
+static bool8 PortFloorGlyphs(void)
+{
+    static u8 sOrig[PORT_GLYPHS][32], sWant[PORT_GLYPHS][32];
+    static bool8 sSaved;
+    const char *pre, *sign;
+    bool8 german = Port_FloorStyle(0, &pre, &sign) && gPortConfig.language == PORT_LANG_DE;
+    bool8 was = sPortFloorGerman;
+    s32 i;
+
+    for (i = 0; i < PORT_GLYPHS; i++) {
+        u8 *v = (u8 *)VRAM + sPortGlyphTile[i] * 32;
+        if (german) {
+            /* also after the font was uploaded again */
+            if (!sSaved || memcmp(v, sWant[i], 32) != 0) {
+                memcpy(sOrig[i], v, 32);
+                PortGermanGlyph(i, sOrig[i], sWant[i]);
+                memcpy(v, sWant[i], 32);
+            }
+        }
+        else if (was) {
+            memcpy(v, sOrig[i], 32);
+        }
+    }
+    if (german)
+        sSaved = TRUE;
+    sPortFloorGerman = german;
+    return german != was;
+}
+#endif
+
 static void sub_803FB74(void)
 {
     s32 i;
@@ -533,8 +619,28 @@ static void sub_803FB74(void)
 
     arrPtr = gBgTilemaps[0][0];
     currFloor = gDungeon->startFloorId + gDungeon->unk644.dungeonLocation.floor;
+#ifdef PORT
+    if (PortFloorGlyphs())
+        strPtr->unk3A = -1; /* language changed: redraw the floor */
+#endif
     if (strPtr->unk3A != currFloor) {
         strPtr->unk3A = currFloor;
+#ifdef PORT
+        if (sPortFloorGerman) {
+            /* "U3" / "E3" (U drawn into the B tile, E into the F tile) */
+            arrPtr[1] = IsStairDirectionUp(gDungeon->unk644.dungeonLocation.id) ? 0xF2B8 : 0xF2BE;
+            if (currFloor < 10) {
+                sub_803FE30(currFloor, &arrPtr[2], strPtr->unk18216, 1);
+                arrPtr[3] = 0;
+            }
+            else {
+                sub_803FE30(currFloor, &arrPtr[2], strPtr->unk18216, 0);
+                arrPtr[4] = 0;
+            }
+        }
+        else
+#endif
+        {
         if (IsStairDirectionUp(gDungeon->unk644.dungeonLocation.id)) {
             arrPtr[1] = 0;
         }
@@ -549,6 +655,7 @@ static void sub_803FB74(void)
         else {
             sub_803FE30(currFloor, &arrPtr[2], strPtr->unk18216, 0);
             arrPtr[4] = 0xF2B8;
+        }
         }
     }
 

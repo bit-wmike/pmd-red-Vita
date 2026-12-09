@@ -114,15 +114,20 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
   PPMs** (`cmp`); (2) Renderer-Änderungen Bild für Bild gegen die alte Version vergleichen;
   (3) Vita-Build ohne Fehler.
 
-## Stand (0.1.28, 09.12.2026)
+## Stand (0.1.29, 09.12.2026)
+- 0.1.29: **Statuszeile deutsch** ohne ROM-Analyse: mit Deutsch (`Port_FloorStyle` + `PORT_LANG_DE`) zeichnet
+  `PortFloorGlyphs` (dungeon_tilemap.c) eigene Glyphen im Stil der HUD-Schrift (Umriss 8, Füllung 12 der Palette 15 →
+  KP-Blinken bleibt) in die VRAM-Kacheln: B (0x2BE) → U, F (0x2B8) → E, H von „HP“ (0x2BB + Spalte 0 von 0x2BC) → K.
+  Anzeige „U3“ (abwärts) / „E3“ (aufwärts), F-Zelle leer, „KP“. Originale werden gemerkt und bei anderer Sprache
+  zurückgeschrieben; neu hochgeladene Schrift wird erkannt. Die HUD-Schrift `font` hat ab Kachel 0x258+ASCII auch
+  ein schlichtes Großbuchstaben-Alphabet (Umriss 1/Füllung 7). Geprüft mit erzwungenem Deutsch auf der Pseudo-ROM;
+  Englisch byteidentisch.
 - 0.1.28: (1) **Laden-Cheats** (`shop_buy_half`/`shop_sell_double`): im Dungeon werden die Werte je Etage eingefroren
   (`Port_CheatShopLatch` in run_dungeon.c vor `CreateFloorItems`; Kecleon-Laden rechnet Schuld = `unk50 - unk48`, ein
   Umschalten mitten auf der Etage hätte Schuld/Dieb-Alarm erzeugt); der Zustand steht im Schnellspeicher-Kopf
   (`shopState`). Menü-Änderung wirkt im Dungeon ab der nächsten Etage. (2) **Speichern im Hintergrund**: `pmd_red.sav`
   schreibt ein eigener Thread (`pmd_save`, run12: 1,6-s-Bild beim Speichern); Log `[event] game saved (… n ms by the
-  save thread)` vom Spielthread (`SaveReport`), `SaveFlush` vor dem Beenden. (3) Statuszeile „B1F“: B (Kachel 0x2BE)
-  und F (0x2B8) sind Glyphen der ROM-Datei `font` (VRAM 0x4F00 = Kachel 0x278) – für „U1“ müssen die EU-Glyphen/der
-  EU-Code angesehen werden → braucht die EU-ROM (nicht im Container).
+  save thread)` vom Spielthread (`SaveReport`), `SaveFlush` vor dem Beenden. (3) Statuszeile „B1F“ → siehe 0.1.29.
 - 0.1.27 (offene Liste Punkt 5, Absturzrisiko Schnellladen): Schnellspeichern/-laden wartet auf ein **Eingabebild**
   (`Port_InputFrameNow()` = `Port_StorageInputFrame` in diesem Bild: Dungeon-Eingabeschleife/Kartenansicht, freies
   Gehen in Stadt/Basis), max. 600 Bilder, sonst Meldung „nur, wenn die Spielfigur steuerbar ist“. Kopf der Datei hat
