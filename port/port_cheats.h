@@ -40,6 +40,9 @@ int Port_CheatPpFree(int teamIndex, int moveIndex, int pp);
  * shops show or charge passes through these (src/items.c). */
 int Port_CheatBuyPrice(int price);
 int Port_CheatSellPrice(int price);
+void Port_CheatShopLatch(void);       /* run_dungeon.c, each floor start */
+unsigned Port_CheatShopState(void);   /* quick save header */
+void Port_CheatShopRestore(unsigned state);
 /* A new dungeon floor was generated or loaded: traps_visible exposes all
  * traps, floor_reveal reveals the floor map (the map part of the Luminous
  * Orb; dark floors stay dark)

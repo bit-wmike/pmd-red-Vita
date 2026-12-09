@@ -359,6 +359,9 @@ void RunDungeon_Async(DungeonSetupStruct *setupPtr)
         gDungeon->unk17B3C = 0;
         gDungeon->illuminatePokemon = NULL;
         gDungeon->illuminateMonSpawnGenID = 0;
+#ifdef PORT
+        Port_CheatShopLatch(); /* shop cheats frozen for this floor (port/port_cheats.c) */
+#endif
         if (!r6) {
             sub_807FA18();
             CreateFloorItems();

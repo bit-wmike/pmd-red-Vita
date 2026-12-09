@@ -198,10 +198,46 @@ int Port_CheatPpFree(int teamIndex, int moveIndex, int pp)
     return 1;
 }
 
+/* Shop prices inside a dungeon are frozen per floor: the Kecleon shop keeps
+ * the floor's shop value (unk644.unk50) and subtracts the price of every item
+ * taken (unk48); toggling a shop cheat mid-floor would leave a "debt" and make
+ * Kecleon call the player a thief. The latch is taken at each floor start and
+ * travels with quick saves (Port_CheatShopState/Restore). */
+static int sShopLatched, sShopBuy, sShopSell;
+
+void Port_CheatShopLatch(void)
+{
+    sShopLatched = 1;
+    sShopBuy = gPortConfig.shopBuyHalf;
+    sShopSell = gPortConfig.shopSellDouble;
+}
+
+unsigned Port_CheatShopState(void)
+{
+    return (unsigned)(sShopLatched | (sShopBuy << 1) | (sShopSell << 2));
+}
+
+void Port_CheatShopRestore(unsigned state)
+{
+    sShopLatched = state & 1;
+    sShopBuy = (state >> 1) & 1;
+    sShopSell = (state >> 2) & 1;
+}
+
+static int ShopBuyHalf(void)
+{
+    return (gDungeon != NULL && sShopLatched) ? sShopBuy : gPortConfig.shopBuyHalf;
+}
+
+static int ShopSellDouble(void)
+{
+    return (gDungeon != NULL && sShopLatched) ? sShopSell : gPortConfig.shopSellDouble;
+}
+
 int Port_CheatBuyPrice(int price)
 {
     int half;
-    if (!gPortConfig.shopBuyHalf || price <= 1)
+    if (!ShopBuyHalf() || price <= 1)
         return price;
     half = (price + 1) / 2;
     CHEAT_LOG("cheat: buy price %d -> %d\n", price, half);
@@ -210,7 +246,7 @@ int Port_CheatBuyPrice(int price)
 
 int Port_CheatSellPrice(int price)
 {
-    if (!gPortConfig.shopSellDouble || price <= 0)
+    if (!ShopSellDouble() || price <= 0)
         return price;
     CHEAT_LOG("cheat: sell price %d -> %d\n", price, price * 2);
     return price * 2;

@@ -12,6 +12,7 @@
 #include "port/port_game.h"
 #include "port/port_view.h"
 #include "port/port_storage.h"
+#include "port/port_cheats.h"
 
 #ifndef PMD_PORT_VERSION
 #define PMD_PORT_VERSION "dev"
@@ -105,6 +106,7 @@ struct StateHeader {
     uint32_t ramSize;
     int32_t scene;      /* PORT_SCENE_* at the save */
     uint32_t stackDepth; /* bytes from the top of the game stack */
+    uint32_t shopState;  /* Port_CheatShopState() */
 };
 
 extern uintptr_t gPortStackBase; /* port/host_core.c */
@@ -175,6 +177,7 @@ static void DoSave(void)
     h->ramSize = (uint32_t)(total - sizeof(*h));
     h->scene = Port_ViewScene();
     h->stackDepth = StackDepth();
+    h->shopState = Port_CheatShopState();
     off = sizeof(*h);
     for (i = 0; i < n; i++) {
         memcpy(buf + off, ptr[i], size[i]);
@@ -232,6 +235,7 @@ static void DoLoad(void)
         free(buf);
         return;
     }
+    Port_CheatShopRestore(h->shopState);
     off = sizeof(*h);
     for (i = 0; i < n; i++) {
         memcpy(ptr[i], buf + off, size[i]);

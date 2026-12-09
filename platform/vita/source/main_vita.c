@@ -414,6 +414,9 @@ static void PerfFrame(SceUInt64 start)
 
 /* The corner display (port menu "Eckanzeige FPS / CPU / Akku"): small,
  * half transparent, top left of the screen. */
+static void SaveReport(void);
+static void SaveFlush(void);
+
 static void DrawPerfCorner(void)
 {
     char buf[64];
@@ -927,6 +930,7 @@ void Platform_Present(const uint32_t *pixels, int width, int height, int pitch, 
     DrawGame();
     DrawToast();
     DrawPerfCorner();
+    SaveReport();
     vita2d_end_drawing();
     WaitDue();
     vita2d_swap_buffers();
@@ -1821,18 +1825,118 @@ int Platform_LoadFlash(void *data, size_t size)
     return n > 0;
 }
 
-void Platform_SaveFlash(const void *data, size_t size)
+/* The save file is written by a thread: run12 had a 1.6 s frame at a save
+ * (sceIoOpen/Write/Remove/Rename on ux0 can block). The game thread copies
+ * the 128 KiB into sSavePend and goes on; the writer takes the newest copy.
+ * The result is logged by the game thread (SaveReport, Platform_Present),
+ * as Platform_Log is not thread-safe. Without the thread: written directly. */
+#define SAVE_MAX (128 * 1024)
+static uint8_t sSavePend[SAVE_MAX], sSaveWork[SAVE_MAX];
+static size_t sSavePendSize;
+static volatile int sSavePending;   /* sSavePend holds data not yet taken */
+static volatile int sSaveBusy;      /* the writer is writing */
+static volatile int sSaveDone, sSaveMs, sSaveErr; /* result for SaveReport */
+static SceUID sSaveSema = -1, sSaveLock = -1;
+static int sSaveThread; /* 0 = not started, 1 = running, -1 = failed */
+
+static int SaveWrite(const void *data, size_t size)
 {
     SceUID fd = sceIoOpen(SAVE_PATH ".tmp", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
-    if (fd < 0) {
-        Platform_Log("[error] save: cannot write pmd_red.sav (0x%08x)\n", fd);
+    int n;
+    if (fd < 0)
+        return fd;
+    n = sceIoWrite(fd, data, size);
+    sceIoClose(fd);
+    if (n != (int)size)
+        return n < 0 ? n : -1;
+    sceIoRemove(SAVE_PATH);
+    return sceIoRename(SAVE_PATH ".tmp", SAVE_PATH);
+}
+
+static int SaveThread(SceSize args, void *argp)
+{
+    (void)args; (void)argp;
+    for (;;) {
+        size_t size;
+        SceUInt64 t0;
+        int err;
+        sceKernelWaitSema(sSaveSema, 1, NULL);
+        sceKernelLockMutex(sSaveLock, 1, NULL);
+        if (!sSavePending) {
+            sceKernelUnlockMutex(sSaveLock, 1);
+            continue;
+        }
+        size = sSavePendSize;
+        memcpy(sSaveWork, sSavePend, size);
+        sSavePending = 0;
+        sSaveBusy = 1;
+        sceKernelUnlockMutex(sSaveLock, 1);
+        t0 = sceKernelGetProcessTimeWide();
+        err = SaveWrite(sSaveWork, size);
+        sSaveMs = (int)((sceKernelGetProcessTimeWide() - t0) / 1000);
+        sSaveErr = err < 0 ? err : 0;
+        __sync_synchronize();
+        sSaveDone++;
+        sSaveBusy = 0;
+    }
+    return 0;
+}
+
+static void SaveReport(void)
+{
+    static int sReported;
+    if (sSaveDone == sReported)
+        return;
+    sReported = sSaveDone;
+    if (sSaveErr)
+        Platform_Log("[error] save: cannot write pmd_red.sav (0x%08x)\n", (unsigned)sSaveErr);
+    else
+        Platform_Log("[event] game saved (pmd_red.sav, written in %d ms by the save thread)\n", sSaveMs);
+}
+
+/* Before the app exits: wait up to 3 s for a pending save. */
+static void SaveFlush(void)
+{
+    int i;
+    for (i = 0; i < 300 && sSaveThread > 0 && (sSavePending || sSaveBusy); i++)
+        sceKernelDelayThread(10 * 1000);
+    SaveReport();
+}
+
+void Platform_SaveFlash(const void *data, size_t size)
+{
+    if (size > SAVE_MAX)
+        size = SAVE_MAX;
+    if (sSaveThread == 0) {
+        SceUID th;
+        sSaveThread = -1;
+        sSaveSema = sceKernelCreateSema("pmd_save", 0, 0, 16, NULL);
+        sSaveLock = sceKernelCreateMutex("pmd_save_lock", 0, 0, NULL);
+        if (sSaveSema >= 0 && sSaveLock >= 0) {
+            th = sceKernelCreateThread("pmd_save", SaveThread, 0x10000100 + 10, 0x4000, 0, 0, NULL);
+            if (th >= 0 && sceKernelStartThread(th, 0, NULL) >= 0)
+                sSaveThread = 1;
+            Platform_Log("[thread] save writer: 0x%08x (%s)\n", (unsigned)th, sSaveThread > 0 ? "running" : "failed");
+        }
+    }
+    if (sSaveThread > 0) {
+        sceKernelLockMutex(sSaveLock, 1, NULL);
+        memcpy(sSavePend, data, size);
+        sSavePendSize = size;
+        sSavePending = 1;
+        sceKernelUnlockMutex(sSaveLock, 1);
+        sceKernelSignalSema(sSaveSema, 1);
         return;
     }
-    sceIoWrite(fd, data, size);
-    sceIoClose(fd);
-    sceIoRemove(SAVE_PATH);
-    sceIoRename(SAVE_PATH ".tmp", SAVE_PATH);
-    Platform_Log("[event] game saved (pmd_red.sav)\n");
+    {
+        SceUInt64 t0 = sceKernelGetProcessTimeWide();
+        int err = SaveWrite(data, size);
+        if (err < 0)
+            Platform_Log("[error] save: cannot write pmd_red.sav (0x%08x)\n", (unsigned)err);
+        else
+            Platform_Log("[event] game saved (pmd_red.sav, %u ms)\n",
+                         (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000));
+    }
 }
 
 long Platform_ReadFile(const char *name, void *data, size_t size)
@@ -2056,6 +2160,7 @@ int main(int argc, char **argv)
     Platform_Log("[start] game starts after %u ms\n", (unsigned)(sceKernelGetProcessTimeWide() / 1000));
     Port_RunGame();
 
+    SaveFlush();
     sceKernelExitProcess(0);
     return 0;
 }
