@@ -115,6 +115,17 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
   (3) Vita-Build ohne Fehler.
 
 ## Stand (0.1.29, 09.12.2026)
+- Prüfung mit der EU-ROM (09.12.2026, nach 0.1.29, Mikes ROM wieder in `/home/user/rom_eu/pmd_eu.gba`, nie ins Repo):
+  Intro→Kleinhain (Statuszeile „U1 … KP“, Banner „Kleinhain U1“), `save_run6_letter_go.txt` (Weltkarte Szene 3,
+  Donnerhallhöhle U1), neues Skript `save_run12_friendarea_worldmap.txt` (Freundesareal-Karte Szene 4, Freundesareal,
+  Weltkarte, Kleinhain, Dungeon-Menü): keine Müll-Kacheln, kein sichtbarer englischer Text (`PMD_TEXT_DEBUG=1`; „No problem.“
+  aus dungeon_info.c ist nur ein interner Puffer). Valgrind (`apt install valgrind libc6-dbg:i386`) bis Weltkarte: 0 Fehler;
+  `-O1`-Build vs. `-O2`-Build: 312 Bilder bis Dungeon byteidentisch → alte Weltkarten-Sprite-Abweichung (0.1.19) ist weg.
+  Kangama-Lager mit EU-ROM im Dungeon geprüft. Die EU-`font` hat keine eigenen U/KP-Glyphen (das EU-Original zeigt
+  vermutlich „B1F/HP“). Ortsname-Kasten auf der Weltkarte steht wie im Original rechts (Fenster x 12, Breite 16 Kacheln),
+  durch das Andocken unten statt oben. Referenz-Emulator: `/home/user/ref/mgba_ref.c` (libmgba-dev; EU ohne Spielstand
+  englisch, Port-Spielstände sind US-Format → kein direkter Bildvergleich mit Mikes Spielständen). x86/armhost-Parität
+  nicht geprüft (Cross-Compiler und gcc-multilib schließen sich per apt aus; seit 0.1.24 keine Renderer-Änderung).
 - 0.1.29: **Statuszeile deutsch** ohne ROM-Analyse: mit Deutsch (`Port_FloorStyle` + `PORT_LANG_DE`) zeichnet
   `PortFloorGlyphs` (dungeon_tilemap.c) eigene Glyphen im Stil der HUD-Schrift (Umriss 8, Füllung 12 der Palette 15 →
   KP-Blinken bleibt) in die VRAM-Kacheln: B (0x2BE) → U, F (0x2B8) → E, H von „HP“ (0x2BB + Spalte 0 von 0x2BC) → K.
@@ -513,7 +524,7 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
    durchläuft): Startzeit (ROM-Scan ~3 s auf x86), Leistung (`[perf]`), Weitsicht in
    echten Dungeons (Dunkelheit in den Rändern: oben/unten nutzen Zeile 0/159 der WIN1-Tabelle;
    Rasteranzeige/Effekte auf BG2 bleiben auf das GBA-Rechteck beschränkt).
-2. Weltkarte/Freundesareal-Karte sind in der Weitsicht (480×320-Bild), aber ungetestet
+2. ~~Weltkarte/Freundesareal-Karte ungetestet~~ seit 09.12.2026 mit EU-ROM geprüft (Weitsicht ok); vorher: in der Weitsicht (480×320-Bild), aber ungetestet
    (die Intro-Weltkarte ist eine Bodenkarte, Szene 2, 240 px breit sichtbar); Menüfenster prüfen.
    Deutscher Spieltext aus der EU-ROM (Stringtabellen der EU-Sprachen finden) nur nach Rücksprache.
 3. ~~Dungeon: `ShouldDisplayEntity` (±32 px)~~ seit 0.1.15 um die Weitsicht-Ränder erweitert (auch für Logik).
