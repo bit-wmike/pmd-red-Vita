@@ -321,6 +321,3 @@ void Port_MapOverlayHBlank(void)
     REG_BLDCNT = DUNGEON_BLDCNT | BLDCNT_TGT1_BG0 | BLDCNT_TGT2_BG1;
 }
 
-void Port_ApplyCheats(void)
-{
-}

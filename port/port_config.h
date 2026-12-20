@@ -36,13 +36,10 @@ struct PortConfig {
     int language;        /* PORT_LANG_*: -1 = not chosen yet (European ROM only) */
     /* comfort (all optional, port menu) */
     int textInstant;     /* 0/1: text boxes show their text at once */
-    int slowBlink;       /* 0/1: cursors and text arrows blink at half the speed */
-    int textAuto;        /* 0/1: holding A advances text boxes */
     int dungeonSpeed;    /* 0 normal, 1 x1.5, 2 x2: moves and enemy turns in dungeons */
     int walkFast;        /* 0/1: faster walking in the town and base */
     int floorAutosave;   /* 0/1: quick save whenever a dungeon floor is entered */
-    int clockOverlay;    /* 0/1: time of day and play time in the margin */
-    int hpBars;          /* 0 off, 1 bosses, 2 all enemies: HP bars over enemies */
+    int hpBars;          /* 0 off, else on: HP bars of enemies and the partners' HP */
     /* soft cheats */
     int moneyMult;       /* 1..4: money found and rewards */
     int iqMult;          /* 1..4: IQ gained */
@@ -63,6 +60,7 @@ struct PortConfig {
     int floorReveal;     /* 0/1: the floor map is revealed on entering a floor */
     int rankMult;        /* 1..4: rescue points from jobs */
     int perfCorner;      /* 0/1: small FPS / CPU / battery display in the corner (Vita) */
+    int menuHintShown;   /* 0/1: the hint how to open the port menu was shown (Vita) */
 };
 
 extern struct PortConfig gPortConfig;

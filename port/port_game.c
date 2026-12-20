@@ -56,7 +56,6 @@ int Port_TurboActive(void)
 
 /* --------------------------------------------------------------- cheats */
 
-void Port_ApplyCheats(void); /* port/port_cheats.c */
 
 /* ------------------------------------------------------------- crumbs */
 
@@ -127,7 +126,7 @@ static const char *SceneWhere(int scene)
         case PORT_SCENE_GROUND: return "in der Stadt/Basis";
         case PORT_SCENE_WORLDMAP: return "auf der Weltkarte";
         case PORT_SCENE_FRIENDMAP: return "auf der Freundesareal-Karte";
-        default: return "im Menue";
+        default: return "im Men\xc3\xbc";
     }
 }
 
@@ -285,7 +284,6 @@ void Port_GameFrame(int mainLoop)
         depthLog = getenv("PMD_DEPTH_LOG") != NULL;
     if (depthLog)
         Platform_Log("depth %u scene %d\n", (unsigned)StackDepth(), Port_ViewScene());
-    Port_ApplyCheats();
 
     if (sRequest) {
         /* A request waits for a frame in which the game waits for the

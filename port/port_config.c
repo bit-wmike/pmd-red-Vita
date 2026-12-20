@@ -19,7 +19,6 @@ struct Field {
 
 static struct Field sFields[] = {
     {"config_version", &gPortConfig.configVersion, 0, 1000},
-    {"view_mode", &gPortConfig.viewMode, 0, 2},
     {"display_style", &gPortConfig.displayStyle, 0, 2},
     {"frame", &gPortConfig.frame, 0, 2},
     {"frame_rate_30", &gPortConfig.frameRate30, 0, 1},
@@ -32,12 +31,9 @@ static struct Field sFields[] = {
     {"language", &gPortConfig.language, -1, 4},
     {"text_debug", &gPortConfig.textDebug, 0, 1},
     {"text_instant", &gPortConfig.textInstant, 0, 1},
-    {"slow_blink", &gPortConfig.slowBlink, 0, 1},
-    {"text_auto", &gPortConfig.textAuto, 0, 1},
     {"dungeon_speed", &gPortConfig.dungeonSpeed, 0, 2},
     {"walk_fast", &gPortConfig.walkFast, 0, 1},
     {"floor_autosave", &gPortConfig.floorAutosave, 0, 1},
-    {"clock_overlay", &gPortConfig.clockOverlay, 0, 1},
     {"hp_bars", &gPortConfig.hpBars, 0, 2},
     {"money_multiplier", &gPortConfig.moneyMult, 1, 4},
     {"iq_multiplier", &gPortConfig.iqMult, 1, 4},
@@ -61,6 +57,7 @@ static struct Field sFields[] = {
     {"floor_reveal", &gPortConfig.floorReveal, 0, 1},
     {"rank_multiplier", &gPortConfig.rankMult, 1, 4},
     {"perf_corner", &gPortConfig.perfCorner, 0, 1},
+    {"menu_hint_shown", &gPortConfig.menuHintShown, 0, 1},
 };
 
 void Port_ConfigDefaults(void)
@@ -79,7 +76,6 @@ void Port_ConfigDefaults(void)
     gPortConfig.moneyMult = 1;
     gPortConfig.iqMult = 1;
     gPortConfig.hpBars = 2;
-    gPortConfig.slowBlink = 1;
     gPortConfig.sidePanels = 1;
     gPortConfig.saveSlot = 1;
     gPortConfig.rankMult = 1;
@@ -113,9 +109,33 @@ void Port_ConfigParse(const char *text)
     }
 }
 
+static int Max3(int a, int b, int c)
+{
+    int m = a > b ? a : b;
+    return m > c ? m : c;
+}
+
+/* 0.1.30: the port menu sets some keys only together; settings from older
+ * versions are brought in line once (the stronger setting wins). */
 void Port_ConfigMigrate(void)
 {
-    gPortConfig.configVersion = PORT_CONFIG_VERSION;
+    struct PortConfig *c = &gPortConfig;
+    int reward = Max3(c->moneyMult, c->iqMult, c->rankMult);
+    c->configVersion = PORT_CONFIG_VERSION;
+    c->moneyMult = c->iqMult = c->rankMult = reward;
+    c->statDef = c->statSpAtk = c->statSpDef = c->statSpeed = c->statAtk;
+    if (c->textInstant)
+        c->msgFast = 1;
+    if (c->noHunger)
+        c->bellySlow = 0;
+    c->shopBuyHalf = c->shopSellDouble = (c->shopBuyHalf || c->shopSellDouble);
+    if (c->hpBars)
+        c->hpBars = 2;
+    /* floor map: none / stairs / stairs + traps / the whole floor */
+    if (c->floorReveal)
+        c->stairsMarker = c->trapsVisible = 1;
+    else if (c->trapsVisible)
+        c->stairsMarker = 1;
 }
 
 int Port_ConfigWrite(char *buf, int size)

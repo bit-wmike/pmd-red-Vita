@@ -991,6 +991,16 @@ static void Dock(void)
     sDockTopEnd = end;
 }
 
+/* The first frame row of the docked bottom block (message log, text box),
+ * or the frame's height when there is none (port/port_overlay.c keeps the
+ * HP bars off it). */
+int Port_ViewBottomBlockTop(void)
+{
+    if (sDockTop >= PORT_GBA_H)
+        return Port_ViewHeight();
+    return sUiDy + sDockTop + sDockShift;
+}
+
 /* The dungeon status line in the frame, when the HUD shows at the frame's
  * top-left: its left/top and right edge (port/port_overlay.c puts the
  * partners' HP beside it). */

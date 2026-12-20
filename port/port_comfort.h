@@ -1,5 +1,5 @@
 /* Comfort options of the PMD port (port/port_comfort.c): instant text,
- * auto-advancing text boxes, faster dungeon animations, running in the
+ * faster dungeon animations, running in the
  * town and a quick save on every new dungeon floor. All of them are off
  * by default and do nothing while their setting is 0. */
 #ifndef PORT_COMFORT_H
@@ -7,14 +7,10 @@
 
 /* Text boxes show their whole text at once (settings.ini text_instant). */
 int Port_TextInstant(void);
-/* A text box waiting for a button goes on by itself while A is held for
- * this many frames (settings.ini text_auto); 0 = never. */
-int Port_TextAutoFrames(void);
 /* Blinking cursors and text arrows: the game shows them while
- * (frame counter & 8), a 16-frame cycle; slow_blink (default on) doubles
- * it. Use as `counter & PORT_BLINK_MASK`. */
-int Port_BlinkMask(void);
-#define PORT_BLINK_MASK (Port_BlinkMask())
+ * (frame counter & 8). The port used to offer a slower blink (0.1.19-0.1.29);
+ * the call sites keep the macro, now the original value. */
+#define PORT_BLINK_MASK 8
 /* The player runs in ground scenes (settings.ini walk_fast). */
 int Port_WalkFast(void);
 

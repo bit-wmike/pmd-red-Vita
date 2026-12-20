@@ -1,6 +1,6 @@
 /*
- * Port overlay: HP bars over enemy monsters in dungeons and a small clock
- * (time of day, play time) in the frame's margin.
+ * Port overlay: HP bars over enemy monsters in dungeons and the partners'
+ * HP beside the status line.
  *
  * The frame loop calls Port_OverlayOnVBlank() right after the game's VBlank
  * handler - the OAM and view shift written then are what the next rendered
@@ -23,7 +23,6 @@
 #include "dungeon_util.h"
 #include "structs/str_dungeon.h"
 #include "structs/dungeon_entity.h"
-#include "play_time.h"
 #include "pokemon.h"
 
 #define ABGR(r, g, b) (0xFF000000u | ((uint32_t)(b) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(r))
@@ -32,10 +31,12 @@
 
 #define BAR_W 16 /* inner width (pixels of fill at full HP) */
 #define BAR_H 3
-#define BAR_ABOVE 22 /* rows above the monster's centre (a tile is 24 px, sprites ~24 px tall) */
+#define BAR_BELOW 8  /* rows below the monster's centre: under the feet, clear of the
+                     * damage numbers and emotes that rise above the head */
 
 struct Bar {
     short x, y; /* frame position of the bar's top-left inner pixel */
+    short cx, cy; /* the monster's centre in the frame */
     unsigned char fill; /* 0..BAR_W */
     unsigned char level; /* 0 green, 1 yellow, 2 red */
 };
@@ -53,8 +54,6 @@ static int BarWanted(Entity *ent)
         return 0;
     /* a shopkeeper minding its shop is not an enemy */
     if (info->shopkeeper == SHOPKEEPER_MODE_SHOPKEEPER)
-        return 0;
-    if (gPortConfig.hpBars == 1 && !info->bossFlag)
         return 0;
     /* darkness, invisibility: the same rule as the sprite */
     return Port_ShouldDrawEntity(ent) != 0;
@@ -88,7 +87,9 @@ static void CollectBars(void)
         y = ((ent->pixelPos.y - ent->elevation) / 256) - d->unk181e8.cameraPixelPos.y + dy;
         b = &sBars[sBarCount++];
         b->x = (short)(x - BAR_W / 2);
-        b->y = (short)(y - BAR_ABOVE);
+        b->y = (short)(y + BAR_BELOW);
+        b->cx = (short)x;
+        b->cy = (short)y;
         b->fill = (unsigned char)((hp * BAR_W + max / 2) / max);
         if (hp > 0 && b->fill == 0)
             b->fill = 1;
@@ -114,13 +115,36 @@ static void FillRect(uint32_t *frame, int width, int height, int pitch, int x, i
     }
 }
 
+int Port_ViewBottomBlockTop(void); /* port/port_view.c */
+
+/* The rendered frame is black around the monster: a fade to black (floor
+ * change) - the bar would hang alone on the black screen. */
+static int FadedOut(const uint32_t *frame, int width, int height, int pitch, int x, int y)
+{
+    static const signed char pts[3][2] = {{0, -4}, {-3, 0}, {3, 0}};
+    int k;
+    for (k = 0; k < 3; k++) {
+        int px = x + pts[k][0], py = y + pts[k][1];
+        if (px < 0 || py < 0 || px >= width || py >= height)
+            continue;
+        if ((frame[py * pitch + px] & 0x00FFFFFFu) != 0)
+            return 0;
+    }
+    return 1;
+}
+
 static void DrawBars(uint32_t *frame, int width, int height, int pitch)
 {
+    int blockTop = Port_ViewBottomBlockTop();
     static const uint32_t fillColor[3] = {ABGR(0x40, 0xD8, 0x40), ABGR(0xF0, 0xD0, 0x20), ABGR(0xF0, 0x30, 0x30)};
     const uint32_t outline = ABGR(0x10, 0x10, 0x10), empty = ABGR(0x38, 0x38, 0x38);
     int i;
     for (i = 0; i < sBarCount; i++) {
         const struct Bar *b = &sBars[i];
+        /* not over the message log / a text box (the monster is under it),
+         * not on a faded-out screen */
+        if (b->y + BAR_H + 1 >= blockTop || FadedOut(frame, width, height, pitch, b->cx, b->cy))
+            continue;
         FillRect(frame, width, height, pitch, b->x - 1, b->y - 1, BAR_W + 2, BAR_H + 2, outline);
         FillRect(frame, width, height, pitch, b->x, b->y, BAR_W, BAR_H, empty);
         if (b->fill > 0)
@@ -128,103 +152,36 @@ static void DrawBars(uint32_t *frame, int width, int height, int pitch)
     }
 }
 
-/* ---- clock ------------------------------------------------------------ */
+/* ---- partners' HP beside the status line ------------------------------ */
 
-/* 3x5 pixel digits (bit 2 = left column), ':' is one column wide. */
-static const unsigned char sDigits[10][5] = {
-    {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
-    {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7},
-};
-#define GLYPH_H 5
+/* Drawn with the game's own HUD font, the tiles the status line uses: the
+ * plain capitals at 0x258 + ASCII, the HUD digits 0x2BF + n and "/" 0x2BD
+ * (palette 15, BG0 character base 0). */
+#define HUD_TILE_CAPITAL(c) (0x258 + (c))
+#define HUD_TILE_DIGIT(n) (0x2BF + (n))
+#define HUD_TILE_SLASH 0x2BD
+#define HUD_PALETTE 15
 
-static int GlyphWidth(char c)
+static uint32_t Rgb555(uint16_t c)
 {
-    return (c >= '0' && c <= '9') ? 3 : 1;
+    unsigned r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
+    return ABGR((r << 3) | (r >> 2), (g << 3) | (g >> 2), (b << 3) | (b >> 2));
 }
 
-static int GlyphRow(char c, int row)
+/* One 8x8 4bpp tile of BG0 at (x, y); colour 0 is transparent. */
+static void DrawHudTile(uint32_t *frame, int width, int height, int pitch, int x, int y, int tile)
 {
-    if (c >= '0' && c <= '9')
-        return sDigits[c - '0'][row];
-    if (c == ':')
-        return (row == 1 || row == 3) ? 1 : 0;
-    return 0;
-}
-
-static int TextWidth(const char *s)
-{
-    int w = 0;
-    for (; *s; s++)
-        w += GlyphWidth(*s) + 1;
-    return w > 0 ? w - 1 : 0;
-}
-
-/* White text with a one pixel dark outline, top-left at (x, y). */
-static void DrawText(uint32_t *frame, int width, int height, int pitch, int x, int y, const char *s)
-{
-    const uint32_t fg = ABGR(0xF8, 0xF8, 0xF8), outline = ABGR(0x10, 0x10, 0x10);
-    int pass;
-    for (pass = 0; pass < 2; pass++) {
-        const char *p;
-        int cx = x;
-        for (p = s; *p; p++) {
-            int gw = GlyphWidth(*p), row, col;
-            for (row = 0; row < GLYPH_H; row++) {
-                int bits = GlyphRow(*p, row);
-                for (col = 0; col < gw; col++) {
-                    if (!(bits & (1 << (gw - 1 - col))))
-                        continue;
-                    if (pass == 0) {
-                        int ox, oy;
-                        for (oy = -1; oy <= 1; oy++)
-                            for (ox = -1; ox <= 1; ox++)
-                                PutPixel(frame, width, height, pitch, cx + col + ox, y + row + oy, outline);
-                    } else {
-                        PutPixel(frame, width, height, pitch, cx + col, y + row, fg);
-                    }
-                }
-            }
-            cx += gw + 1;
+    const uint8_t *t = (const uint8_t *)VRAM + tile * 32;
+    const uint16_t *pal = (const uint16_t *)PLTT + HUD_PALETTE * 16;
+    int row, col;
+    for (row = 0; row < 8; row++) {
+        for (col = 0; col < 8; col++) {
+            unsigned idx = (t[row * 4 + col / 2] >> ((col & 1) * 4)) & 15;
+            if (idx != 0)
+                PutPixel(frame, width, height, pitch, x + col, y + row, Rgb555(pal[idx]));
         }
     }
 }
-
-static void TimeOfDay(char *out, size_t size)
-{
-    int hour, minute;
-    Port_PanelTimeOfDay(&hour, &minute);
-    snprintf(out, size, "%02d:%02d", hour, minute);
-}
-
-static void DrawClock(uint32_t *frame, int width, int height, int pitch)
-{
-    char line[24];
-    int x, y = 2;
-
-    TimeOfDay(line, sizeof(line));
-    x = width - TextWidth(line) - 2;
-    DrawText(frame, width, height, pitch, x, y, line);
-
-    if (gPlayTimeRef != NULL) {
-        const struct PlayTimeStruct *pt = gPlayTimeRef;
-        int hours = pt->hours < 0 ? 0 : pt->hours;
-        snprintf(line, sizeof(line), "%d:%02d:%02d", hours, pt->minutes % 60, pt->seconds % 60);
-        y += GLYPH_H + 2;
-        x = width - TextWidth(line) - 2;
-        DrawText(frame, width, height, pitch, x, y, line);
-    }
-}
-
-/* ---- partners' HP beside the status line ------------------------------ */
-
-/* 3x5 capitals for names (bit 2 = left column); umlauts get two dots above. */
-static const unsigned char sLetters[26][5] = {
-    {2, 5, 7, 5, 5}, {6, 5, 6, 5, 6}, {3, 4, 4, 4, 3}, {6, 5, 5, 5, 6}, {7, 4, 6, 4, 7}, {7, 4, 6, 4, 4},
-    {3, 4, 5, 5, 3}, {5, 5, 7, 5, 5}, {7, 2, 2, 2, 7}, {1, 1, 1, 5, 2}, {5, 5, 6, 5, 5}, {4, 4, 4, 4, 7},
-    {5, 7, 7, 5, 5}, {6, 5, 5, 5, 5}, {2, 5, 5, 5, 2}, {6, 5, 6, 4, 4}, {2, 5, 5, 6, 3}, {6, 5, 6, 5, 5},
-    {3, 4, 2, 1, 6}, {7, 2, 2, 2, 2}, {5, 5, 5, 5, 7}, {5, 5, 5, 5, 2}, {5, 5, 7, 7, 5}, {5, 5, 2, 5, 5},
-    {5, 5, 2, 2, 2}, {7, 1, 2, 4, 7},
-};
 
 #define MAX_PARTNERS 3
 struct Partner {
@@ -284,81 +241,53 @@ static int Capital(unsigned char c, int *dots)
     return 0;
 }
 
-/* The name in capitals with a dark outline; returns its width. */
-static int DrawName(uint32_t *frame, int width, int height, int pitch, int x, int y, const unsigned char *s, int n, uint32_t fg)
-{
-    const uint32_t outline = ABGR(0x10, 0x10, 0x10);
-    int pass, w = 0;
-    for (pass = 0; pass < 2; pass++) {
-        int cx = x, k;
-        for (k = 0; k < n && s[k]; k++) {
-            int dots, c = Capital(s[k], &dots), row, col;
-            if (c == 0) {
-                cx += (s[k] == ' ') ? 3 : 0;
-                continue;
-            }
-            for (row = -2; row < GLYPH_H; row++) {
-                int bits = row < 0 ? (dots && row == -2 ? 5 : 0) : sLetters[c - 'A'][row];
-                for (col = 0; col < 3; col++) {
-                    if (!(bits & (4 >> col)))
-                        continue;
-                    if (pass == 0) {
-                        int ox, oy;
-                        for (oy = -1; oy <= 1; oy++)
-                            for (ox = -1; ox <= 1; ox++)
-                                PutPixel(frame, width, height, pitch, cx + col + ox, y + row + oy, outline);
-                    } else {
-                        PutPixel(frame, width, height, pitch, cx + col, y + row, fg);
-                    }
-                }
-            }
-            cx += 4;
-        }
-        w = cx - x;
-    }
-    return w;
-}
-
 int Port_ViewHudStatus(int *x0, int *y0, int *x1); /* port/port_view.c */
 
-#define PARTNER_BAR_W 20
+#define PARTNER_BAR_W 24
+#define NAME_MAX 8 /* tiles; longer names are cut */
 
+/* "NAME 22/30" and a bar per partner, in a row right of the status line
+ * (a second row below when the screen is too narrow). */
 static void DrawPartners(uint32_t *frame, int width, int height, int pitch)
 {
     static const uint32_t fillColor[3] = {ABGR(0x40, 0xD8, 0x40), ABGR(0xF0, 0xD0, 0x20), ABGR(0xF0, 0x30, 0x30)};
-    const uint32_t outline = ABGR(0x10, 0x10, 0x10), empty = ABGR(0x38, 0x38, 0x38), nameColor = ABGR(0xF8, 0xE0, 0x48);
-    int sx0, sy0, sx1, x, y, i, limit = width - 4;
+    const uint32_t outline = ABGR(0x10, 0x10, 0x10), empty = ABGR(0x38, 0x38, 0x38);
+    int sx0, sy0, sx1, x, y, i;
 
     if (!Port_ViewHudStatus(&sx0, &sy0, &sx1))
         return;
-    if (gPortConfig.clockOverlay && !gPortPanelsVisible)
-        limit = width - 40; /* the clock's corner */
-    x = sx1 + 6;
-    y = sy0 + 2;
+    x = sx1 + 8;
+    y = sy0;
     for (i = 0; i < sPartnerCount; i++) {
         const struct Partner *p = &sPartners[i];
         char num[16];
-        int n, w, fill, level, hp = p->hp > p->max ? p->max : p->hp;
+        int n, k, w, fill, level, hp = p->hp > p->max ? p->max : p->hp, letters[NAME_MAX];
         snprintf(num, sizeof(num), "%d/%d", hp, p->max);
-        for (n = 0; n < POKEMON_NAME_LENGTH && p->name[n]; n++)
-            ;
-        w = 4 * n + 3 + TextWidth(num) + 3 + PARTNER_BAR_W + 2;
-        if (x + w > limit && x > sx1 + 6) {
-            x = sx1 + 6;
-            y += GLYPH_H + 4;
+        for (n = 0, k = 0; k < POKEMON_NAME_LENGTH && p->name[k] && n < NAME_MAX; k++) {
+            int dots, c = Capital(p->name[k], &dots);
+            if (c != 0)
+                letters[n++] = c;
         }
-        x += DrawName(frame, width, height, pitch, x, y, p->name, POKEMON_NAME_LENGTH, nameColor) + 3;
-        DrawText(frame, width, height, pitch, x, y, num);
-        x += TextWidth(num) + 4;
+        w = 8 * n + 4 + 8 * (int)strlen(num) + 4 + PARTNER_BAR_W + 2;
+        if (x + w > width - 4 && x > sx1 + 8) {
+            x = sx1 + 8;
+            y += 10;
+        }
+        for (k = 0; k < n; k++, x += 8)
+            DrawHudTile(frame, width, height, pitch, x, y, HUD_TILE_CAPITAL(letters[k]));
+        x += 4;
+        for (k = 0; num[k]; k++, x += 8)
+            DrawHudTile(frame, width, height, pitch, x, y, num[k] == '/' ? HUD_TILE_SLASH : HUD_TILE_DIGIT(num[k] - '0'));
+        x += 4;
         fill = p->max > 0 ? (hp * PARTNER_BAR_W + p->max / 2) / p->max : 0;
         if (hp > 0 && fill == 0)
             fill = 1;
         level = (hp * 4 < p->max) ? 2 : (hp * 2 < p->max) ? 1 : 0;
-        FillRect(frame, width, height, pitch, x - 1, y, PARTNER_BAR_W + 2, 5, outline);
-        FillRect(frame, width, height, pitch, x, y + 1, PARTNER_BAR_W, 3, empty);
+        FillRect(frame, width, height, pitch, x - 1, y + 1, PARTNER_BAR_W + 2, 6, outline);
+        FillRect(frame, width, height, pitch, x, y + 2, PARTNER_BAR_W, 4, empty);
         if (fill > 0)
-            FillRect(frame, width, height, pitch, x, y + 1, fill, 3, fillColor[level]);
-        x += PARTNER_BAR_W + 8;
+            FillRect(frame, width, height, pitch, x, y + 2, fill, 4, fillColor[level]);
+        x += PARTNER_BAR_W + 12;
     }
 }
 
@@ -376,7 +305,4 @@ void Port_OverlayDraw(uint32_t *frame, int width, int height, int pitch)
         DrawBars(frame, width, height, pitch);
     if (sPartnerCount > 0 && gPortConfig.hpBars != 0)
         DrawPartners(frame, width, height, pitch);
-    /* the Vita shows the clock beside the image when its panels are visible */
-    if (gPortConfig.clockOverlay && !gPortPanelsVisible)
-        DrawClock(frame, width, height, pitch);
 }

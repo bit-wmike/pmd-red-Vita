@@ -516,6 +516,10 @@ static void WaitDue(void)
 #define PANEL_OPEN RGBA8(255, 140, 40, 255)
 #define PANEL_DONE RGBA8(90, 220, 90, 255)
 #define PANEL_ITEM RGBA8(250, 220, 70, 255)
+/* three text sizes in the frame: labels, values, the large figures */
+#define PANEL_SMALL 0.65f
+#define PANEL_MEDIUM 0.85f
+#define PANEL_LARGE 1.2f
 
 static float sGameX, sGameY, sGameW = 960, sGameH = 544; /* the game image on screen (last DrawGame) */
 
@@ -528,45 +532,6 @@ static void PanelText(float x, float w, int y, unsigned color, float scale, cons
         tw = vita2d_pgf_text_width(sFont, scale, text);
     }
     vita2d_pgf_draw_text(sFont, (int)(x + (w - tw) / 2), y, color, scale, text);
-}
-
-/* Words wrapped to lines of width w, centred; returns the y after the text. */
-static int PanelWrap(float x, float w, int y, unsigned color, float scale, int lineH, const char *text, int maxLines)
-{
-    char line[64];
-    const char *p = text;
-    int lines = 0;
-    while (*p && lines < maxLines) {
-        int len = 0, best = 0;
-        /* longest run of whole words that fits; at least one word */
-        for (;;) {
-            int end = len;
-            while (p[end] == ' ')
-                end++;
-            while (p[end] && p[end] != ' ')
-                end++;
-            if (end == len || end >= (int)sizeof(line))
-                break;
-            memcpy(line, p, (size_t)end);
-            line[end] = 0;
-            if (best > 0 && vita2d_pgf_text_width(sFont, scale, line) > w - 2)
-                break;
-            best = len = end;
-            if (!p[end])
-                break;
-        }
-        if (best == 0)
-            break;
-        memcpy(line, p, (size_t)best);
-        line[best] = 0;
-        PanelText(x, w, y, color, scale, line);
-        y += lineH;
-        lines++;
-        p += best;
-        while (*p == ' ')
-            p++;
-    }
-    return y;
 }
 
 static void DrawCheck(float x, float y, float s, unsigned color)
@@ -586,9 +551,9 @@ static void DrawRightPanel(const struct PortPanel *p, float x, float w)
     vita2d_draw_rectangle(x + 3, 4, w - 6, 536, PANEL_BG);
     x += 3;
     w -= 6;
-    PanelText(x, w, y, PANEL_TEXT, 1.2f, p->clock);
+    PanelText(x, w, y, PANEL_TEXT, PANEL_LARGE, p->clock);
     y += 22;
-    PanelText(x, w, y, PANEL_DIM, 0.85f, p->playTime);
+    PanelText(x, w, y, PANEL_DIM, PANEL_MEDIUM, p->playTime);
     y += 30;
     if (p->inDungeon) {
         /* the dungeon's name is in the frame above the game, the floor in
@@ -597,19 +562,19 @@ static void DrawRightPanel(const struct PortPanel *p, float x, float w)
         vita2d_draw_rectangle(x + 4, y - 12, w - 8, 1, PANEL_DIM);
         y += 8;
         if (p->maxBelly > 0) {
-            PanelText(x, w, y, PANEL_DIM, 0.8f, "Bauch");
+            PanelText(x, w, y, PANEL_DIM, PANEL_SMALL, "Magen");
             y += 22;
             snprintf(buf, sizeof(buf), "%d", p->belly);
-            PanelText(x, w, y, p->belly * 5 <= p->maxBelly ? PANEL_OPEN : PANEL_TEXT, 1.2f, buf);
+            PanelText(x, w, y, p->belly * 5 <= p->maxBelly ? PANEL_OPEN : PANEL_TEXT, PANEL_LARGE, buf);
             y += 18;
             snprintf(buf, sizeof(buf), "/%d", p->maxBelly);
-            PanelText(x, w, y, PANEL_DIM, 0.8f, buf);
+            PanelText(x, w, y, PANEL_DIM, PANEL_SMALL, buf);
             y += 32;
         }
         if (p->weather[0]) {
-            PanelText(x, w, y, PANEL_DIM, 0.8f, "Wetter");
+            PanelText(x, w, y, PANEL_DIM, PANEL_SMALL, "Wetter");
             y += 22;
-            PanelText(x, w, y, PANEL_TEXT, 0.9f, p->weather);
+            PanelText(x, w, y, PANEL_TEXT, PANEL_MEDIUM, p->weather);
             y += 30;
         }
     }
@@ -625,7 +590,7 @@ static void DrawBottomBar(const struct PortPanel *p)
     unsigned colors[3];
     float y0 = sGameY + sGameH, h = 544.0f - y0, scale = 1.0f, total = 0, x;
     int k, gap;
-    if (h < 20)
+    if (h < 20 || !p->inDungeon) /* throw/held items matter in dungeons only */
         return;
     if (p->setItem > 0)
         snprintf(vals[0], sizeof(vals[0]), p->setCount > 1 ? "%s x%d" : "%s", p->setName, p->setCount);
@@ -673,7 +638,7 @@ static void DrawHiddenFloors(const struct PortPanel *p, float x, float w, float 
     }
     snprintf(buf, sizeof(buf), first == last ? "%d" : "%d-%d", first, last);
     vita2d_draw_rectangle(x + 4, y, w - 8, FLOOR_MORE_H - 2, RGBA8(30, 30, 38, 200));
-    vita2d_pgf_draw_text(sFont, (int)x + 7, (int)y + 11, PANEL_DIM, 0.45f, buf);
+    vita2d_pgf_draw_text(sFont, (int)x + 7, (int)y + 12, PANEL_DIM, 0.6f, buf);
     if (open)
         vita2d_draw_fill_circle(x + w - 9, y + (FLOOR_MORE_H - 2) / 2.0f, 4, PANEL_OPEN);
     else if (done)
@@ -685,10 +650,10 @@ static void DrawFloorBar(const struct PortPanel *p, float x, float w)
     char buf[16];
     int n = p->floorCount, f, top = 46, bottom = 482, first, last, cur = p->floor;
     float rowH, avail;
-    PanelText(x, w, 30, PANEL_HEAD, 0.6f, "Etagen");
+    PanelText(x, w, 30, PANEL_HEAD, PANEL_SMALL, "Ebenen");
     if (p->floorMarks[0]) {
         /* an item to find: anywhere in the dungeon */
-        vita2d_pgf_draw_text(sFont, (int)x + 6, 518 - 22, PANEL_TEXT, 0.55f, "Item");
+        vita2d_pgf_draw_text(sFont, (int)x + 6, 518 - 22, PANEL_TEXT, PANEL_SMALL, "Item");
         if (p->floorMarks[0] & PORT_FLOOR_OPEN) {
             vita2d_draw_fill_circle(x + w - 9, 518 - 27, 5, PANEL_OPEN);
         } else if (p->floorMarks[0] & PORT_FLOOR_DONE) {
@@ -750,7 +715,7 @@ static void DrawFloorBar(const struct PortPanel *p, float x, float w)
         if (rowH >= 11 && (last - first < 30 || f == 1 || f == cur || f % 5 == 0)) {
             snprintf(buf, sizeof(buf), "%d", f);
             vita2d_pgf_draw_text(sFont, (int)x + 7, (int)(ry + rh / 2 + 5 * (rowH >= 16 ? 1.0f : 0.7f)),
-                                 f == cur ? RGBA8(20, 20, 20, 255) : PANEL_TEXT, rowH >= 16 ? 0.62f : 0.45f, buf);
+                                 f == cur ? RGBA8(20, 20, 20, 255) : PANEL_TEXT, rowH >= 16 ? PANEL_SMALL : 0.6f, buf);
         }
         if (p->floorMarks[f] & PORT_FLOOR_OPEN) {
             if (rowH >= 8)
@@ -794,26 +759,25 @@ static void DrawLeftPanel(const struct PortPanel *p, float x, float w)
             else if (p->jobs[i].status != PORT_JOBST_SUSPENDED)
                 done++;
         }
-        PanelText(x, w, y, PANEL_HEAD, 0.6f, "Jobs");
+        PanelText(x, w, y, PANEL_HEAD, PANEL_SMALL, "Jobs");
         y += 30;
         snprintf(buf, sizeof(buf), "%d/8", p->jobCount);
-        PanelText(x, w, y, PANEL_TEXT, 0.9f, buf);
+        PanelText(x, w, y, PANEL_TEXT, PANEL_MEDIUM, buf);
         y += 30;
         if (open) {
             vita2d_draw_fill_circle(x + 12, y - 5, 5, PANEL_OPEN);
             snprintf(buf, sizeof(buf), "%d", open);
-            vita2d_pgf_draw_text(sFont, (int)x + 24, y, PANEL_TEXT, 0.75f, buf);
+            vita2d_pgf_draw_text(sFont, (int)x + 24, y, PANEL_TEXT, PANEL_MEDIUM, buf);
             y += 24;
         }
         if (done) {
             DrawCheck(x + 6, y - 11, 12, PANEL_DONE);
             snprintf(buf, sizeof(buf), "%d", done);
-            vita2d_pgf_draw_text(sFont, (int)x + 24, y, PANEL_TEXT, 0.75f, buf);
+            vita2d_pgf_draw_text(sFont, (int)x + 24, y, PANEL_TEXT, PANEL_MEDIUM, buf);
         }
     }
-    /* the tap target's label at the bottom */
-    PanelText(x, w, 516, PANEL_DIM, 0.5f, "Tippen:");
-    PanelText(x, w, 530, PANEL_DIM, 0.5f, "Jobs");
+    /* tapping the left frame opens the job overview (explained in the port
+     * menu; the label that stood here was too small to read) */
 }
 
 /* After the game image: the panels when both margins are wide enough. */
@@ -833,7 +797,7 @@ static void DrawPanels(void)
         /* the dungeon's name centred in the frame above the game (room for
          * the long names of later dungeons), followed by the next open job
          * here: the lowest floor at or below the current one (Mike) */
-        float scale = sGameY >= 30 ? 0.95f : 0.75f;
+        float scale = sGameY >= 30 ? PANEL_MEDIUM : PANEL_SMALL;
         char line[200];
         const struct PortPanelJob *best = NULL;
         int k, tw;
@@ -900,9 +864,15 @@ static void DrawGame(void)
     DrawPanels();
 }
 
+static int sMenuHintFrames; /* first start: how to open the port menu */
+
 static void DrawToast(void)
 {
     const char *msg = Port_CurrentMessage();
+    if (!msg && sMenuHintFrames > 0) {
+        sMenuHintFrames--;
+        msg = "START + SELECT: Port-Men\xc3\xbc (Einstellungen, Schnellspeichern, Cheats)";
+    }
     if (!msg)
         return;
     vita2d_draw_rectangle(0, 500, 960, 44, RGBA8(0, 0, 0, 170));
@@ -1041,7 +1011,7 @@ static void AudioInit(void)
 
 static int Wrap(int v, int d, int n);
 
-static const char *const sLangNames[PORT_LANG_COUNT] = {"Englisch", "Deutsch", "Franzoesisch", "Italienisch", "Spanisch"};
+static const char *const sLangNames[PORT_LANG_COUNT] = {"Englisch", "Deutsch", "Französisch", "Italienisch", "Spanisch"};
 
 /* First start with a European ROM: the language is asked once; later it is
  * changed in the port menu only, so that it never gets in the way. */
@@ -1065,13 +1035,13 @@ static void ChooseLanguage(void)
         vita2d_start_drawing();
         vita2d_clear_screen();
         vita2d_pgf_draw_text(sFont, 60, 60, RGBA8(255, 200, 80, 255), 1.3f,
-                             "Pokemon Mystery Dungeon: Red Rescue Team - Vita " PMD_PORT_VERSION);
+                             "Pok\xc3\xa9mon Mystery Dungeon - Vita-Port " PMD_PORT_VERSION);
         vita2d_pgf_draw_text(sFont, 80, 130, RGBA8(220, 220, 220, 255), 1.0f, "Sprache / Language / Langue / Lingua / Idioma");
         for (i = 0; i < PORT_LANG_COUNT; i++)
             vita2d_pgf_draw_text(sFont, 100, 190 + i * 40, i == sel ? RGBA8(255, 230, 80, 255) : RGBA8(200, 200, 200, 255), 1.1f, names[i]);
         vita2d_pgf_draw_text(sFont, 80, 190 + sel * 40, RGBA8(255, 230, 80, 255), 1.1f, ">");
         vita2d_pgf_draw_text(sFont, 60, 500, RGBA8(150, 150, 150, 255), 0.85f,
-                             "Spaeter im Port-Menue (START + SELECT) aenderbar  /  can be changed in the port menu later");
+                             "Später im Port-Menü (START + SELECT) änderbar  /  can be changed in the port menu later");
         vita2d_end_drawing();
         vita2d_wait_rendering_done();
         vita2d_swap_buffers();
@@ -1085,25 +1055,23 @@ static void ChooseLanguage(void)
 }
 
 /* The port menu: sections with a heading, scrolled when longer than the
- * screen. The view is always the Full View (424x240); only the display
- * style can be chosen. */
+ * screen, a line below that says what the selected item does. The view is
+ * always the Full View (424x240); only the display style can be chosen.
+ * 0.1.30: settings that only make sense together are one item each. */
 enum {
-    MI_H_DISPLAY, MI_STYLE, MI_FRAME, MI_FPS, MI_LANG,
+    MI_H_DISPLAY, MI_STYLE, MI_FRAME, MI_PANELS, MI_FPS, MI_PERF, MI_LANG,
     MI_H_CONTROLS, MI_SQUARE, MI_TRIANGLE, MI_RSTICK, MI_TURBO,
-    MI_H_COMFORT, MI_TEXT_INSTANT, MI_TEXT_AUTO, MI_BLINK, MI_MSGFAST, MI_DSPEED, MI_WALK, MI_AUTOSAVE, MI_BASESAVE,
-    MI_HPBARS, MI_CLOCK, MI_PANELS, MI_MAPOVL, MI_PERF, MI_STORAGE,
-    MI_H_SAVE, MI_SLOT, MI_QSAVE, MI_QLOAD,
-    MI_H_CHEATS, MI_CH_EXP, MI_CH_MONEY, MI_CH_RANK, MI_CH_IQ, MI_CH_RECRUIT, MI_CH_STAIRS, MI_CH_HUNGER, MI_CH_BELLY,
-    MI_CH_TRAPS, MI_CH_PP, MI_CH_BUY, MI_CH_SELL, MI_CH_REVEAL,
-    MI_CH_ATK, MI_CH_DEF, MI_CH_SPATK, MI_CH_SPDEF, MI_CH_SPEED,
+    MI_H_COMFORT, MI_TEXT, MI_DSPEED, MI_WALK, MI_HPBARS, MI_MAPOVL, MI_STORAGE,
+    MI_H_SAVE, MI_SLOT, MI_AUTOSAVE, MI_QSAVE, MI_QLOAD,
+    MI_H_CHEATS, MI_CH_EXP, MI_CH_REWARD, MI_CH_RECRUIT, MI_CH_STATS, MI_CH_HUNGER, MI_CH_MAP, MI_CH_PP, MI_CH_SHOP,
     MI_BACK, MI_COUNT
 };
 #define MENU_ROWS 13 /* items drawn at once */
 
 /* What Square and Triangle press (port menu; 0 and 1 are the old
  * settings: B, and L+R / L+A). */
-static const char *const sSquareNames[6] = {"B", "Gegenstand werfen (L+R)", "L", "R", "Attacke einsetzen (L+A)", "Select"};
-static const char *const sTriangleNames[6] = {"B", "Attacke einsetzen (L+A)", "L", "R", "Gegenstand werfen (L+R)", "Select"};
+static const char *const sSquareNames[6] = {"B", "Item werfen (L+R)", "L", "R", "Attacke einsetzen (L+A)", "Select"};
+static const char *const sTriangleNames[6] = {"B", "Attacke einsetzen (L+A)", "L", "R", "Item werfen (L+R)", "Select"};
 static const uint16_t sSquareKeys[6] = {KEY_B, KEY_L | KEY_R, KEY_L, KEY_R, KEY_L | KEY_A, KEY_SELECT};
 static const uint16_t sTriangleKeys[6] = {KEY_B, KEY_L | KEY_A, KEY_L, KEY_R, KEY_L | KEY_R, KEY_SELECT};
 
@@ -1117,78 +1085,152 @@ static const char *OnOff(int v)
     return v ? "an" : "aus";
 }
 
-static const char *Stat(int v)
+/* Combined settings: each item writes several settings.ini keys. */
+static int TextLevel(void)
 {
-    static char buf[16];
-    if (v == 0)
-        return "normal";
-    snprintf(buf, sizeof(buf), "%+d0 %%", v);
-    return buf;
+    return gPortConfig.textInstant ? 2 : gPortConfig.msgFast ? 1 : 0;
+}
+
+static void SetTextLevel(int v)
+{
+    gPortConfig.textInstant = v >= 2;
+    gPortConfig.msgFast = v >= 1;
+}
+
+static int HungerLevel(void)
+{
+    return gPortConfig.noHunger ? 2 : gPortConfig.bellySlow ? 1 : 0;
+}
+
+static void SetHungerLevel(int v)
+{
+    gPortConfig.noHunger = v == 2;
+    gPortConfig.bellySlow = v == 1;
+}
+
+static int MapLevel(void)
+{
+    return gPortConfig.floorReveal ? 3 : gPortConfig.trapsVisible ? 2 : gPortConfig.stairsMarker ? 1 : 0;
+}
+
+static void SetMapLevel(int v)
+{
+    gPortConfig.stairsMarker = v >= 1;
+    gPortConfig.trapsVisible = v >= 2;
+    gPortConfig.floorReveal = v >= 3;
+}
+
+static int AutosaveLevel(void)
+{
+    return (gPortConfig.floorAutosave ? 1 : 0) | (gPortConfig.baseAutosave ? 2 : 0);
+}
+
+static void SetAutosaveLevel(int v)
+{
+    gPortConfig.floorAutosave = (v & 1) != 0;
+    gPortConfig.baseAutosave = (v & 2) != 0;
+}
+
+static void SetStats(int v)
+{
+    gPortConfig.statAtk = gPortConfig.statDef = gPortConfig.statSpAtk = gPortConfig.statSpDef = gPortConfig.statSpeed = v;
+}
+
+static void SetReward(int v)
+{
+    gPortConfig.moneyMult = gPortConfig.iqMult = gPortConfig.rankMult = v;
 }
 
 static void MenuLine(int item, char *buf, size_t size)
 {
     static const char *styles[] = {"Weich", "Scharf", "Pixelgenau"};
-    static const char *frames[] = {"Aus (schwarz)", "Artwork (LiveArea-Bild, abgedunkelt)", "Bezel (Rahmengrafik)"};
-    static const char *speeds[] = {"normal", "x1,5", "x2"};
-    static const char *bars[] = {"aus", "nur Bosse", "alle Gegner"};
+    static const char *frames[] = {"aus", "Artwork", "Bezel"};
+    static const char *speeds[] = {"normal", "×1,5", "×2"};
+    static const char *texts[] = {"normal", "schnell", "sofort"};
     static const char *recruit[] = {"normal", "+20 %", "+50 %"};
+    static const char *hunger[] = {"normal", "halb so schnell", "aus"};
+    static const char *maps[] = {"aus", "Treppe", "Treppe und Fallen", "ganze Ebene"};
+    static const char *autos[] = {"aus", "jede neue Ebene", "Basis", "Ebene und Basis"};
     switch (item) {
-        case MI_H_DISPLAY: snprintf(buf, size, "-- Bild (Ansicht immer Weitsicht 424x240) --"); break;
+        case MI_H_DISPLAY: snprintf(buf, size, "Bild"); break;
         case MI_STYLE: snprintf(buf, size, "Bilddarstellung: %s", styles[gPortConfig.displayStyle]); break;
-        case MI_FRAME: snprintf(buf, size, "Rahmen um das Spielbild: %s", frames[gPortConfig.frame]); break;
-        case MI_FPS: snprintf(buf, size, "Bildrate: %s", gPortConfig.frameRate30 ? "30 (Spieltempo bleibt)" : "60"); break;
+        case MI_FRAME: snprintf(buf, size, "Rahmen: %s", frames[gPortConfig.frame]); break;
+        case MI_PANELS: snprintf(buf, size, "Anzeigen im Rahmen: %s", OnOff(gPortConfig.sidePanels)); break;
+        case MI_FPS: snprintf(buf, size, "Bildrate: %s", gPortConfig.frameRate30 ? "30" : "60"); break;
+        case MI_PERF: snprintf(buf, size, "Eckanzeige FPS / CPU / Akku: %s", OnOff(gPortConfig.perfCorner)); break;
         case MI_LANG:
             if (Port_TextMultilingual())
                 snprintf(buf, size, "Sprache: %s", sLangNames[gPortConfig.language < 0 ? 0 : gPortConfig.language]);
             else
-                snprintf(buf, size, "Sprache: Englisch (die ROM hat nur eine Sprache)");
+                snprintf(buf, size, "Sprache: Englisch");
             break;
-        case MI_H_CONTROLS: snprintf(buf, size, "-- Steuerung --"); break;
+        case MI_H_CONTROLS: snprintf(buf, size, "Steuerung"); break;
         case MI_SQUARE: snprintf(buf, size, "Viereck: %s", sSquareNames[(unsigned)gPortConfig.squareThrow < 6 ? gPortConfig.squareThrow : 1]); break;
         case MI_TRIANGLE: snprintf(buf, size, "Dreieck: %s", sTriangleNames[(unsigned)gPortConfig.triangleMove < 6 ? gPortConfig.triangleMove : 1]); break;
-        case MI_RSTICK: snprintf(buf, size, "Rechter Stick = diagonal gehen (R+Richtung): %s", OnOff(gPortConfig.rightStickDiag)); break;
+        case MI_RSTICK: snprintf(buf, size, "Rechter Stick = diagonal gehen: %s", OnOff(gPortConfig.rightStickDiag)); break;
         case MI_TURBO: snprintf(buf, size, "Touchscreen halten = Schnellvorlauf: %s", OnOff(gPortConfig.turbo)); break;
-        case MI_H_COMFORT: snprintf(buf, size, "-- Komfort --"); break;
-        case MI_TEXT_INSTANT: snprintf(buf, size, "Text sofort komplett anzeigen: %s", OnOff(gPortConfig.textInstant)); break;
-        case MI_TEXT_AUTO: snprintf(buf, size, "A halten blaettert Text weiter: %s", OnOff(gPortConfig.textAuto)); break;
-        case MI_BLINK: snprintf(buf, size, "Cursor blinken langsamer: %s", OnOff(gPortConfig.slowBlink)); break;
-        case MI_DSPEED: snprintf(buf, size, "Dungeon-Tempo (Bewegung, Gegnerzuege): %s", speeds[gPortConfig.dungeonSpeed]); break;
+        case MI_H_COMFORT: snprintf(buf, size, "Komfort"); break;
+        case MI_TEXT: snprintf(buf, size, "Text: %s", texts[TextLevel()]); break;
+        case MI_DSPEED: snprintf(buf, size, "Dungeon-Tempo: %s", speeds[gPortConfig.dungeonSpeed]); break;
         case MI_WALK: snprintf(buf, size, "Schneller laufen in Basis und Stadt: %s", OnOff(gPortConfig.walkFast)); break;
-        case MI_AUTOSAVE: snprintf(buf, size, "Schnellspeichern bei jedem Etagenwechsel: %s", OnOff(gPortConfig.floorAutosave)); break;
-        case MI_HPBARS: snprintf(buf, size, "HP-Balken ueber Gegnern: %s", bars[gPortConfig.hpBars]); break;
-        case MI_CLOCK: snprintf(buf, size, "Uhrzeit und Spielzeit im Spielbild: %s", OnOff(gPortConfig.clockOverlay)); break;
-        case MI_PERF: snprintf(buf, size, "Eckanzeige FPS / CPU / Akku: %s", OnOff(gPortConfig.perfCorner)); break;
-        case MI_MSGFAST: snprintf(buf, size, "Dungeon-Meldungen schneller: %s", OnOff(gPortConfig.msgFast)); break;
-        case MI_BASESAVE: snprintf(buf, size, "Schnellspeichern beim Betreten der Basis: %s", OnOff(gPortConfig.baseAutosave)); break;
-        case MI_PANELS: snprintf(buf, size, "Anzeigen im Rahmen (Uhr, Status, Etagen, Missionen): %s", OnOff(gPortConfig.sidePanels)); break;
-        case MI_MAPOVL: snprintf(buf, size, "Karte halbtransparent ueber dem Dungeon: %s", OnOff(gPortConfig.mapOverlay)); break;
-        case MI_STORAGE: snprintf(buf, size, "Kangama-Lager (Beutel <-> Lager, auch im Dungeon)"); break;
-        case MI_SLOT: snprintf(buf, size, "Schnellspeicher-Platz: %d", gPortConfig.saveSlot); break;
-        case MI_CH_BELLY: snprintf(buf, size, "Bauch sinkt halb so schnell: %s", OnOff(gPortConfig.bellySlow)); break;
-        case MI_CH_TRAPS: snprintf(buf, size, "Fallen von Anfang an sichtbar: %s", OnOff(gPortConfig.trapsVisible)); break;
-        case MI_CH_PP: snprintf(buf, size, "AP sparen (jeder 2. Einsatz kostenlos): %s", OnOff(gPortConfig.ppSaver)); break;
-        case MI_CH_BUY: snprintf(buf, size, "Laden: Kaufpreise halbiert: %s", OnOff(gPortConfig.shopBuyHalf)); break;
-        case MI_CH_SELL: snprintf(buf, size, "Laden: Verkaufspreise doppelt: %s", OnOff(gPortConfig.shopSellDouble)); break;
-        case MI_CH_REVEAL: snprintf(buf, size, "Etage beim Betreten aufgedeckt: %s", OnOff(gPortConfig.floorReveal)); break;
-        case MI_H_SAVE: snprintf(buf, size, "-- Schnellspeicher --"); break;
+        case MI_HPBARS: snprintf(buf, size, "KP-Anzeigen (Gegner, Partner): %s", OnOff(gPortConfig.hpBars)); break;
+        case MI_MAPOVL: snprintf(buf, size, "Karte immer sichtbar: %s", OnOff(gPortConfig.mapOverlay)); break;
+        case MI_STORAGE: snprintf(buf, size, "Kangama-Lager ..."); break;
+        case MI_H_SAVE: snprintf(buf, size, "Schnellspeicher"); break;
+        case MI_SLOT: snprintf(buf, size, "Platz: %d", gPortConfig.saveSlot); break;
+        case MI_AUTOSAVE: snprintf(buf, size, "Automatisch speichern: %s", autos[AutosaveLevel()]); break;
         case MI_QSAVE: snprintf(buf, size, "Schnellspeichern"); break;
         case MI_QLOAD: snprintf(buf, size, "Schnellladen"); break;
-        case MI_H_CHEATS: snprintf(buf, size, "-- Sanfte Cheats --"); break;
-        case MI_CH_EXP: snprintf(buf, size, "Erfahrung x%d", gPortConfig.expMultiplier); break;
-        case MI_CH_MONEY: snprintf(buf, size, "Geld x%d", gPortConfig.moneyMult); break;
-        case MI_CH_RANK: snprintf(buf, size, "Rettungspunkte x%d", gPortConfig.rankMult); break;
-        case MI_CH_IQ: snprintf(buf, size, "IQ x%d", gPortConfig.iqMult); break;
-        case MI_CH_RECRUIT: snprintf(buf, size, "Rekrutierungschance: %s", recruit[gPortConfig.recruitBoost]); break;
-        case MI_CH_STAIRS: snprintf(buf, size, "Treppe auf der Karte markiert: %s", OnOff(gPortConfig.stairsMarker)); break;
-        case MI_CH_HUNGER: snprintf(buf, size, "Kein Hunger (Bauch sinkt nicht): %s", OnOff(gPortConfig.noHunger)); break;
-        case MI_CH_ATK: snprintf(buf, size, "Team-Angriff: %s", Stat(gPortConfig.statAtk)); break;
-        case MI_CH_DEF: snprintf(buf, size, "Team-Verteidigung: %s", Stat(gPortConfig.statDef)); break;
-        case MI_CH_SPATK: snprintf(buf, size, "Team-Spezial-Angriff: %s", Stat(gPortConfig.statSpAtk)); break;
-        case MI_CH_SPDEF: snprintf(buf, size, "Team-Spezial-Verteidigung: %s", Stat(gPortConfig.statSpDef)); break;
-        case MI_CH_SPEED: snprintf(buf, size, "Team-Initiative: %s", Stat(gPortConfig.statSpeed)); break;
-        default: snprintf(buf, size, "Zurueck zum Spiel"); break;
+        case MI_H_CHEATS: snprintf(buf, size, "Sanfte Cheats"); break;
+        case MI_CH_EXP: snprintf(buf, size, "Erfahrung ×%d", gPortConfig.expMultiplier); break;
+        case MI_CH_REWARD: snprintf(buf, size, "Belohnungen ×%d", gPortConfig.moneyMult); break;
+        case MI_CH_RECRUIT: snprintf(buf, size, "Rekrutierung: %s", recruit[gPortConfig.recruitBoost]); break;
+        case MI_CH_STATS:
+            if (gPortConfig.statAtk == 0)
+                snprintf(buf, size, "Team-Werte: normal");
+            else
+                snprintf(buf, size, "Team-Werte: %+d0 %%", gPortConfig.statAtk);
+            break;
+        case MI_CH_HUNGER: snprintf(buf, size, "Hunger: %s", hunger[HungerLevel()]); break;
+        case MI_CH_MAP: snprintf(buf, size, "Ebene aufdecken: %s", maps[MapLevel()]); break;
+        case MI_CH_PP: snprintf(buf, size, "AP sparen: %s", OnOff(gPortConfig.ppSaver)); break;
+        case MI_CH_SHOP: snprintf(buf, size, "Ladenpreise günstiger: %s", OnOff(gPortConfig.shopBuyHalf)); break;
+        default: snprintf(buf, size, "Zurück zum Spiel"); break;
     }
+}
+
+/* One line on what the selected item does and when it works. */
+static const char *MenuHelp(int item)
+{
+    switch (item) {
+        case MI_STYLE: return "Weich und Scharf füllen den Bildschirm, Pixelgenau zeigt scharfe Pixel mit Rand.";
+        case MI_FRAME: return "Was den Rand füllt - nur bei \"Pixelgenau\" sichtbar.";
+        case MI_PANELS: return "Uhr, Magen, Wetter, Ebenen, Jobs, Items im Rand (nur Pixelgenau). Links tippen: Jobs.";
+        case MI_FPS: return "30 spart Akku, das Spieltempo bleibt gleich.";
+        case MI_PERF: return "Kleine Anzeige oben links.";
+        case MI_LANG: return Port_TextMultilingual() ? "Sprache der Spieltexte." : "Diese ROM enthält nur Englisch.";
+        case MI_SQUARE: case MI_TRIANGLE: return "Was die Taste drückt.";
+        case MI_RSTICK: return "Der rechte Stick drückt R + Richtung (nur diagonale Schritte).";
+        case MI_TURBO: return "Solange der Touchscreen berührt wird, läuft das Spiel schneller.";
+        case MI_TEXT: return "schnell: Dungeon-Meldungen zügiger. sofort: dazu Textboxen sofort komplett.";
+        case MI_DSPEED: return "Bewegungen und Gegnerzüge im Dungeon; Menüs und Texte bleiben normal.";
+        case MI_WALK: return "Gehen ist Rennen.";
+        case MI_HPBARS: return "Balken unter Gegnern, KP der Partner neben der Statuszeile.";
+        case MI_MAPOVL: return "Die Karte bleibt halbtransparent über dem Dungeon, auch bei Meldungen.";
+        case MI_STORAGE: return "Items zwischen Beutel und Lager tauschen - auch im Dungeon.";
+        case MI_SLOT: return "Schnellspeichern und -laden benutzen diesen Platz.";
+        case MI_AUTOSAVE: return "Schnellspeichert dabei in den gewählten Platz.";
+        case MI_QSAVE: case MI_QLOAD: return "Geht nur, wenn die Spielfigur steuerbar ist.";
+        case MI_CH_EXP: return "Erfahrungspunkte im Dungeon.";
+        case MI_CH_REWARD: return "Geld, IQ und Rettungspunkte.";
+        case MI_CH_RECRUIT: return "Chance, dass sich ein besiegtes Pokémon anschließt.";
+        case MI_CH_STATS: return "Angriff, Abwehr und Initiative des Teams in 10-%-Schritten.";
+        case MI_CH_HUNGER: return "Wie schnell der Magen leer wird.";
+        case MI_CH_MAP: return "Was beim Betreten einer Ebene schon auf der Karte steht.";
+        case MI_CH_PP: return "Jeder zweite Einsatz einer Attacke kostet keine AP.";
+        case MI_CH_SHOP: return "Kaufen zum halben, Verkaufen zum doppelten Preis - im Dungeon ab der nächsten Ebene.";
+    }
+    return "";
 }
 
 static int Wrap(int v, int d, int n)
@@ -1213,43 +1255,28 @@ static int MenuChange(int item, int d)
             break;
         case MI_STYLE: gPortConfig.displayStyle = Wrap(gPortConfig.displayStyle, step, 3); break;
         case MI_FRAME: gPortConfig.frame = Wrap(gPortConfig.frame, step, 3); break;
+        case MI_PANELS: gPortConfig.sidePanels ^= 1; break;
         case MI_FPS: gPortConfig.frameRate30 ^= 1; break;
+        case MI_PERF: gPortConfig.perfCorner ^= 1; break;
         case MI_SQUARE: gPortConfig.squareThrow = Wrap(gPortConfig.squareThrow, step, 6); break;
         case MI_TRIANGLE: gPortConfig.triangleMove = Wrap(gPortConfig.triangleMove, step, 6); break;
         case MI_RSTICK: gPortConfig.rightStickDiag ^= 1; break;
         case MI_TURBO: gPortConfig.turbo ^= 1; break;
-        case MI_TEXT_INSTANT: gPortConfig.textInstant ^= 1; break;
-        case MI_TEXT_AUTO: gPortConfig.textAuto ^= 1; break;
-        case MI_BLINK: gPortConfig.slowBlink ^= 1; break;
+        case MI_TEXT: SetTextLevel(Wrap(TextLevel(), step, 3)); break;
         case MI_DSPEED: gPortConfig.dungeonSpeed = Wrap(gPortConfig.dungeonSpeed, step, 3); break;
         case MI_WALK: gPortConfig.walkFast ^= 1; break;
-        case MI_AUTOSAVE: gPortConfig.floorAutosave ^= 1; break;
-        case MI_HPBARS: gPortConfig.hpBars = Wrap(gPortConfig.hpBars, step, 3); break;
-        case MI_CLOCK: gPortConfig.clockOverlay ^= 1; break;
-        case MI_PERF: gPortConfig.perfCorner ^= 1; break;
-        case MI_MSGFAST: gPortConfig.msgFast ^= 1; break;
-        case MI_BASESAVE: gPortConfig.baseAutosave ^= 1; break;
-        case MI_PANELS: gPortConfig.sidePanels ^= 1; break;
+        case MI_HPBARS: gPortConfig.hpBars = gPortConfig.hpBars ? 0 : 2; break;
         case MI_MAPOVL: gPortConfig.mapOverlay ^= 1; break;
         case MI_SLOT: gPortConfig.saveSlot = 1 + Wrap(gPortConfig.saveSlot - 1, step, 3); break;
-        case MI_CH_BELLY: gPortConfig.bellySlow ^= 1; break;
-        case MI_CH_TRAPS: gPortConfig.trapsVisible ^= 1; break;
-        case MI_CH_PP: gPortConfig.ppSaver ^= 1; break;
-        case MI_CH_BUY: gPortConfig.shopBuyHalf ^= 1; break;
-        case MI_CH_SELL: gPortConfig.shopSellDouble ^= 1; break;
-        case MI_CH_REVEAL: gPortConfig.floorReveal ^= 1; break;
+        case MI_AUTOSAVE: SetAutosaveLevel(Wrap(AutosaveLevel(), step, 4)); break;
         case MI_CH_EXP: gPortConfig.expMultiplier = 1 + Wrap(gPortConfig.expMultiplier - 1, step, 4); break;
-        case MI_CH_MONEY: gPortConfig.moneyMult = 1 + Wrap(gPortConfig.moneyMult - 1, step, 4); break;
-        case MI_CH_RANK: gPortConfig.rankMult = 1 + Wrap(gPortConfig.rankMult - 1, step, 4); break;
-        case MI_CH_IQ: gPortConfig.iqMult = 1 + Wrap(gPortConfig.iqMult - 1, step, 4); break;
+        case MI_CH_REWARD: SetReward(1 + Wrap(gPortConfig.moneyMult - 1, step, 4)); break;
         case MI_CH_RECRUIT: gPortConfig.recruitBoost = Wrap(gPortConfig.recruitBoost, step, 3); break;
-        case MI_CH_STAIRS: gPortConfig.stairsMarker ^= 1; break;
-        case MI_CH_HUNGER: gPortConfig.noHunger ^= 1; break;
-        case MI_CH_ATK: gPortConfig.statAtk = Clamp(gPortConfig.statAtk, step, -3, 3); break;
-        case MI_CH_DEF: gPortConfig.statDef = Clamp(gPortConfig.statDef, step, -3, 3); break;
-        case MI_CH_SPATK: gPortConfig.statSpAtk = Clamp(gPortConfig.statSpAtk, step, -3, 3); break;
-        case MI_CH_SPDEF: gPortConfig.statSpDef = Clamp(gPortConfig.statSpDef, step, -3, 3); break;
-        case MI_CH_SPEED: gPortConfig.statSpeed = Clamp(gPortConfig.statSpeed, step, -3, 3); break;
+        case MI_CH_STATS: SetStats(Clamp(gPortConfig.statAtk, step, -3, 3)); break;
+        case MI_CH_HUNGER: SetHungerLevel(Wrap(HungerLevel(), step, 3)); break;
+        case MI_CH_MAP: SetMapLevel(Wrap(MapLevel(), step, 4)); break;
+        case MI_CH_PP: gPortConfig.ppSaver ^= 1; break;
+        case MI_CH_SHOP: gPortConfig.shopBuyHalf = gPortConfig.shopSellDouble = !gPortConfig.shopBuyHalf; break;
         case MI_QSAVE:
             if (d == 0) { Port_RequestQuickSave(); return 1; }
             break;
@@ -1316,12 +1343,13 @@ static void RunMenu(void)
         vita2d_pool_reset();
         DrawGame();
         vita2d_draw_rectangle(0, 0, 960, 544, RGBA8(0, 0, 0, 190));
-        vita2d_pgf_draw_text(sFont, 60, 50, RGBA8(255, 200, 80, 255), 1.3f,
-                             "Pokemon Mystery Dungeon: Red Rescue Team - Vita " PMD_PORT_VERSION);
+        vita2d_pgf_draw_text(sFont, 60, 50, RGBA8(255, 200, 80, 255), 1.3f, "Port-Menü");
+        vita2d_pgf_draw_text(sFont, 900 - vita2d_pgf_text_width(sFont, 0.8f, "Vita-Port " PMD_PORT_VERSION), 50,
+                             RGBA8(150, 150, 150, 255), 0.8f, "Vita-Port " PMD_PORT_VERSION);
         for (i = 0; i < MENU_ROWS && top + i < MI_COUNT; i++) {
             int item = top + i;
             MenuLine(item, line, sizeof(line));
-            vita2d_pgf_draw_text(sFont, IsHeading(item) ? 64 : 80, 92 + i * 31,
+            vita2d_pgf_draw_text(sFont, IsHeading(item) ? 60 : 84, 92 + i * 31,
                                  item == sel ? RGBA8(255, 230, 80, 255) : IsHeading(item) ? RGBA8(140, 190, 255, 255) : RGBA8(220, 220, 220, 255),
                                  1.0f, line);
             if (item == sel)
@@ -1331,8 +1359,10 @@ static void RunMenu(void)
             vita2d_pgf_draw_text(sFont, 900, 92, RGBA8(150, 150, 150, 255), 1.0f, "^");
         if (top + MENU_ROWS < MI_COUNT)
             vita2d_pgf_draw_text(sFont, 900, 92 + (MENU_ROWS - 1) * 31, RGBA8(150, 150, 150, 255), 1.0f, "v");
-        vita2d_pgf_draw_text(sFont, 60, 525, RGBA8(150, 150, 150, 255), 0.85f,
-                             "Steuerkreuz: waehlen/aendern   X: ausfuehren   O/START: zurueck");
+        vita2d_draw_rectangle(60, 478, 840, 1, RGBA8(90, 90, 90, 255));
+        vita2d_pgf_draw_text(sFont, 60, 502, RGBA8(220, 220, 220, 255), 0.85f, MenuHelp(sel));
+        vita2d_pgf_draw_text(sFont, 60, 530, RGBA8(150, 150, 150, 255), 0.8f,
+                             "Steuerkreuz: wählen / ändern    X: ausführen    O / START: zurück");
         vita2d_end_drawing();
         vita2d_wait_rendering_done();
         vita2d_swap_buffers();
@@ -2139,7 +2169,7 @@ int main(int argc, char **argv)
     if (gPortAssetsCacheBuilt && (gPortAssetsMissing || gPortAssetsPartial)) {
         char buf[300];
         snprintf(buf, sizeof(buf),
-                 "Andere ROM-Version: %u Datenbloecke nur teilweise, %u nicht gefunden (siehe pmdred-log.txt).\n"
+                 "Andere ROM-Version: %u Datenbl\xc3\xb6" "cke nur teilweise, %u nicht gefunden (siehe pmdred-log.txt).\n"
                  "Other ROM version: %u data blocks matched partly, %u not found (see pmdred-log.txt).",
                  gPortAssetsPartial, gPortAssetsMissing, gPortAssetsPartial, gPortAssetsMissing);
         ShowProgress(buf);
@@ -2156,6 +2186,11 @@ int main(int argc, char **argv)
     if (Port_TextMultilingual() && gPortConfig.language < 0)
         ChooseLanguage();
     Platform_Log("settings: language=%d (multilingual ROM: %d)\n", gPortConfig.language, Port_TextMultilingual());
+    if (!gPortConfig.menuHintShown) {
+        sMenuHintFrames = 480;
+        gPortConfig.menuHintShown = 1;
+        Port_ConfigSave();
+    }
     LogSettings("at the start");
     Platform_Log("[start] game starts after %u ms\n", (unsigned)(sceKernelGetProcessTimeWide() / 1000));
     Port_RunGame();

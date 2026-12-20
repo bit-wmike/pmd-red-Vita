@@ -114,6 +114,23 @@ Schalter: `PMD_SHOT=f1,f2` / `PMD_SHOT_EVERY=n` (PPM), `PMD_VIEW=0/1/2`, `PMD_WA
   PPMs** (`cmp`); (2) Renderer-Änderungen Bild für Bild gegen die alte Version vergleichen;
   (3) Vita-Build ohne Fehler.
 
+## Stand (0.1.30, 20.12.2026)
+- 0.1.30 (Durchsicht „Verfeinern durch Weglassen“, Mike: „du entscheidest“): **Port-Menü 49 → 34 Zeilen**, Erklärzeile
+  zum gewählten Punkt (`MenuHelp`), echte Umlaute, Titel „Port-Menü“. Zusammengelegt (ini-Schlüssel bleiben, das Menü
+  setzt sie gemeinsam; `Port_ConfigMigrate` gleicht alte Einstellungen an, stärkere gewinnt): Text normal/schnell/sofort
+  (`msg_fast`+`text_instant`), Hunger normal/halb/aus, Ebene aufdecken aus/Treppe/+Fallen/ganz, Ladenpreise (Kauf+Verkauf),
+  Team-Werte (alle 5 `stat_*`), Belohnungen × (Geld/IQ/Rang; Erfahrung eigener Regler), Automatisch speichern
+  aus/Ebene/Basis/beides. **Entfernt:** `slow_blink` (Original-Blinken fest, `PORT_BLINK_MASK` = 8), `text_auto`,
+  `clock_overlay` (3×5-Uhr im Bild; der Rahmen zeigt Uhr/Spielzeit), KP-Balken „nur Bosse“, `view_mode` aus der ini,
+  leeres `Port_ApplyCheats`, unbenutztes `PanelWrap`. **Behalten** (bewusst): Karten-Overlay, freie Viereck/Dreieck-
+  Belegung, 3 Speicherplätze, 3 Rahmenarten. **KP-Anzeigen:** Partner-KP in der HUD-Schrift des Spiels (VRAM-Kacheln
+  0x258+ASCII, Ziffern 0x2BF+n, „/“ 0x2BD, Palette 15) statt eigener 3×5-Schrift; Gegnerbalken unter den Füßen
+  (nicht mehr über Schadenszahlen/Emotes), nicht über dem angedockten Textblock (`Port_ViewBottomBlockTop`) und
+  nicht beim Abblenden (alter Fehler: Balken allein auf Schwarz). **Rahmen:** drei Schriftgrößen (0,65/0,85/1,2),
+  Spielbegriffe „Magen“, „Ebenen“; Werfen/Gehalten/Beutel nur im Dungeon; „Tippen: Jobs“ entfällt (steht in der
+  Menü-Erklärung). Beim ersten Start 8 s Hinweis „START + SELECT: Port-Menü“ (ini `menu_hint_shown`). Bildvergleich
+  EU-ROM Intro→Kleinhain, 28 Bilder: mit `hp_bars=0` byteidentisch zu 0.1.29 (`slow_blink=0`). Kein neuer Spielstand nötig.
+
 ## Stand (0.1.29, 09.12.2026)
 - Prüfung mit der EU-ROM (09.12.2026, nach 0.1.29, Mikes ROM wieder in `/home/user/rom_eu/pmd_eu.gba`, nie ins Repo):
   Intro→Kleinhain (Statuszeile „U1 … KP“, Banner „Kleinhain U1“), `save_run6_letter_go.txt` (Weltkarte Szene 3,

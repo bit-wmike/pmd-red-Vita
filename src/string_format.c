@@ -473,14 +473,6 @@ void DrawDialogueBoxString_Async(void)
                     else if (sDialogueMenuTouchScreenInput.unk5) {
                         buttonPress = TRUE;
                     }
-#ifdef PORT
-                    /* Port: holding A reads on after a short delay (text_auto);
-                     * menus use button edges, so they are never answered. */
-                    else if (Port_TextAutoFrames() > 0 && (gRealInputs.held & A_BUTTON)
-                             && sArrowFrames >= Port_TextAutoFrames()) {
-                        buttonPress = TRUE;
-                    }
-#endif
                 }
 
                 if (!buttonPress) {
